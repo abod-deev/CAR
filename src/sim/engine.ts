@@ -6,6 +6,7 @@ import { VehicleAudio } from './audio';
 import { DustSystem } from './dust';
 import { buildSanaaEnvironment } from './environment';
 import { buildLandCruiser1985 } from './landCruiser';
+import { attachExternalGlbToRig, DEFAULT_FJ60_GLB_URL, tryLoadExternalFj60Glb } from './vehicleLoader';
 import { createInitialVehicleState, stepVehiclePhysics, type VehiclePhysicsState } from './physics';
 import { DESTINATION_S, START_S } from './road';
 import { createTextureLibrary } from './textures';
@@ -236,6 +237,16 @@ export class YemenDrivingEngine {
 
     this.car = buildLandCruiser1985(this.textures, this.isSoftwareGl);
     this.scene.add(this.car.root);
+
+    // Optional drop-in licensed GLB asset hook (/public/models/fj60_1985.glb)
+    void tryLoadExternalFj60Glb(
+      DEFAULT_FJ60_GLB_URL,
+      this.renderer.capabilities.getMaxAnisotropy(),
+    ).then((loaded) => {
+      if (loaded && !this.disposed) {
+        attachExternalGlbToRig(this.car, loaded);
+      }
+    });
 
     this.actors = createStreetActors(this.textures);
     this.scene.add(this.actors.group);
@@ -955,6 +966,7 @@ export class YemenDrivingEngine {
     this.controls.dispose();
     this.audio.dispose();
     this.dust.dispose();
+    this.car.dispose();
     this.textures.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
