@@ -1,0 +1,6 @@
+{
+  "name": "محاكي القيادة في اليمن — صنعاء",
+  "description": "محاكي قيادة واقعي ثلاثي الأبعاد لسيارة تويوتا لاندكروزر 1985 على الطريق من محطة الشيخ صادق المشجاب إلى مدرسة العُلا الظهرين في صنعاء.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
