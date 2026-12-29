@@ -1,0 +1,31 @@
+{
+  "source": "ESA Copernicus DEM GLO-30 (COG GeoTIFF)",
+  "tile": "Copernicus_DSM_COG_10_N13_00_E044_00_DEM.tif",
+  "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N13_00_E044_00_DEM/Copernicus_DSM_COG_10_N13_00_E044_00_DEM.tif",
+  "type": "DSM (Digital Surface Model \u2014 Radar/SAR TanDEM-X, includes canopy & buildings)",
+  "crs": "EPSG:4326 (WGS84), vertical datum EGM2008",
+  "license": "Open / Free (Copernicus WorldDEM-30 / ESA)",
+  "rows": 257,
+  "cols": 319,
+  "samples": 81983,
+  "latMin": 13.331944,
+  "latMax": 13.403056,
+  "lonMin": 44.218889,
+  "lonMax": 44.307222,
+  "xMin": -7876.27,
+  "xMax": 1690.14,
+  "zNorth": -2691.21,
+  "zSouth": 5171.83,
+  "cellXM": 30.08,
+  "cellZM": 30.72,
+  "baseElevM": 1043,
+  "minElevM": 979.32,
+  "maxElevM": 2332.47,
+  "originElevM": 1043.08,
+  "waypointDiffVsSrtm90": {
+    "count": 270,
+    "meanM": 2.23,
+    "minM": -21.63,
+    "maxM": 24.51
+  }
+}

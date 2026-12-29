@@ -28,6 +28,15 @@ export interface LandCruiserRig {
   rpmNeedle: THREE.Object3D;
   wheels: WheelRig[];          // FL, FR, RL, RR
   exhaustTipLocal: THREE.Vector3;
+  driverEyeLocal: THREE.Vector3;
+  dashCamLocal: THREE.Vector3;
+  lampMaterials: {
+    headlight: THREE.MeshPhysicalMaterial;
+    brake: THREE.MeshStandardMaterial;
+    reverse: THREE.MeshStandardMaterial;
+    indLeft: THREE.MeshStandardMaterial;
+    indRight: THREE.MeshStandardMaterial;
+  };
   contactShadow: THREE.Mesh;
   stats: VehicleGeometryStats;
   updateLights: (opts: {
@@ -360,7 +369,7 @@ function createFj60LowerSideShape(): THREE.Shape {
   // Front nose at z = -2.18, rear corner at z = +2.22
   const fArchZ = FRONT_AXLE_Z;
   const rArchZ = REAR_AXLE_Z;
-  const archR = 0.505;
+  const archR = 0.545; // 12.5cm bump clearance above resting 0.42m tire
   const archY = 0.42;
 
   // Start front-lower corner
@@ -743,7 +752,7 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
   [FRONT_AXLE_Z, REAR_AXLE_Z].forEach((az) => {
     [-0.70, 0.70].forEach((wx) => {
       const liner = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.50, 0.50, 0.34, 18, 1, true, 0, Math.PI).rotateZ(Math.PI / 2),
+        new THREE.CylinderGeometry(0.54, 0.54, 0.34, 18, 1, true, 0, Math.PI).rotateZ(Math.PI / 2),
         chassisIronMat,
       );
       liner.position.set(wx, 0.42, az);
@@ -887,12 +896,12 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
     // Classic rugged rubber fender flares around both arches
     [FRONT_AXLE_Z, REAR_AXLE_Z].forEach((az) => {
       const flareCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side * 0.91, 0.59, az - 0.50),
-        new THREE.Vector3(side * 0.935, 0.84, az - 0.36),
-        new THREE.Vector3(side * 0.942, 0.94, az - 0.16),
-        new THREE.Vector3(side * 0.942, 0.94, az + 0.16),
-        new THREE.Vector3(side * 0.935, 0.84, az + 0.36),
-        new THREE.Vector3(side * 0.91, 0.59, az + 0.50),
+        new THREE.Vector3(side * 0.91, 0.59, az - 0.53),
+        new THREE.Vector3(side * 0.935, 0.87, az - 0.38),
+        new THREE.Vector3(side * 0.942, 0.98, az - 0.16),
+        new THREE.Vector3(side * 0.942, 0.98, az + 0.16),
+        new THREE.Vector3(side * 0.935, 0.87, az + 0.38),
+        new THREE.Vector3(side * 0.91, 0.59, az + 0.53),
       ]);
       const flare = new THREE.Mesh(new THREE.TubeGeometry(flareCurve, 18, 0.036, 8, false), rubberFlareMat);
       flare.castShadow = true;
@@ -1373,20 +1382,21 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
   });
 
   const steeringWheel = new THREE.Group();
-  steeringWheel.position.set(-0.41, 1.14, -0.09);
+  steeringWheel.position.set(-0.41, 1.11, -0.09);
   steeringWheel.rotation.x = -0.44;
   interior.add(steeringWheel);
 
   const rimWheel = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.019, 12, 32), rubberMat);
   steeringWheel.add(rimWheel);
-  [0, -2.05, 2.05].forEach((ang) => {
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.175, 0.022), darkMetalMat);
+  // Classic FJ60 T-spoke layout angled slightly downward so upper view to dials is wide open
+  [0, -1.42, 1.42].forEach((ang) => {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.175, 0.022), darkMetalMat);
     spoke.rotation.z = ang + Math.PI;
     spoke.position.set(Math.sin(ang) * 0.095, -Math.cos(ang) * 0.095, -0.006);
     steeringWheel.add(spoke);
   });
-  const hornPad = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.034), rubberMat);
-  hornPad.position.z = 0.01;
+  const hornPad = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.068, 0.032), rubberMat);
+  hornPad.position.set(0, -0.012, 0.01);
   steeringWheel.add(hornPad);
 
   // Center tunnel, H-pattern gear shifter, 4WD transfer lever & handbrake
@@ -1502,10 +1512,12 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
   [-0.80, -0.26, 0.28, 0.82].forEach((fz) => {
     [-1, 1].forEach((side) => {
       const foot = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.145, 0.048), rackSteelMat);
+      foot.name = 'FJ60_GutterFoot';
       foot.position.set(side * 0.755, -0.025, fz);
       foot.rotation.z = side * 0.16;
       rackRoot.add(foot);
       const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.032, 0.062), brushedSteelMat);
+      clamp.name = 'FJ60_GutterClamp';
       clamp.position.set(side * 0.79, -0.082, fz);
       rackRoot.add(clamp);
     });
@@ -1559,181 +1571,184 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
 
   // 1) Large vintage weathered brown leather suitcase (front-left)
   const leatherCase = buildVintageSuitcase(
-    0.72,
-    0.26,
-    0.48,
+    0.66,
+    0.24,
+    0.44,
     leatherMat,
     strapLeatherMat,
     brassMat,
     strapLeatherMat,
     tagMat,
   );
-  leatherCase.position.set(-0.30, 0.13, -0.60);
-  leatherCase.rotation.y = 0.04;
+  leatherCase.position.set(-0.32, 0.135, -0.66);
+  leatherCase.rotation.y = 0.02;
   luggageGroup.add(leatherCase);
 
-  // 2) Classic burgundy hard-shell suitcase (stacked rear-left)
+  // 2) Classic burgundy hard-shell suitcase (mid-left, clear gap behind front case)
   const burgundyCase = buildVintageSuitcase(
-    0.66,
-    0.24,
-    0.44,
+    0.62,
+    0.22,
+    0.40,
     burgundyShellMat,
     strapLeatherMat,
     chromeMat,
     darkMetalMat,
     tagMat,
   );
-  burgundyCase.position.set(-0.32, 0.12, 0.02);
-  burgundyCase.rotation.y = -0.05;
+  burgundyCase.position.set(-0.33, 0.125, -0.02);
+  burgundyCase.rotation.y = -0.03;
   luggageGroup.add(burgundyCase);
 
-  // 3) Smaller tan leather overnight case stacked neatly on top of front suitcase
+  // 3) Smaller tan leather overnight case stacked cleanly on top of front leather suitcase
   const smallCase = buildVintageSuitcase(
-    0.48,
-    0.17,
-    0.34,
+    0.46,
+    0.16,
+    0.30,
     leatherMat,
     strapLeatherMat,
     brassMat,
     strapLeatherMat,
   );
-  smallCase.position.set(-0.31, 0.345, -0.60);
-  smallCase.rotation.y = -0.08;
+  smallCase.position.set(-0.32, 0.37, -0.66);
+  smallCase.rotation.y = -0.04;
   luggageGroup.add(smallCase);
 
-  // 4) Heavy olive canvas duffel bag (pillowed cylinder with end rings, zipper & straps)
+  // 4) Heavy olive canvas duffel bag (pillowed cylinder, mid-right clear of jerrycan & navy bag)
   const duffelGroup = new THREE.Group();
-  duffelGroup.position.set(0.36, 0.155, -0.26);
-  duffelGroup.rotation.y = 0.06;
+  duffelGroup.position.set(0.38, 0.15, -0.24);
+  duffelGroup.rotation.y = 0.03;
   const duffelPts = [
-    new THREE.Vector2(0.01, -0.44),
-    new THREE.Vector2(0.135, -0.41),
-    new THREE.Vector2(0.165, -0.22),
-    new THREE.Vector2(0.172, 0.0),
-    new THREE.Vector2(0.165, 0.22),
-    new THREE.Vector2(0.135, 0.41),
-    new THREE.Vector2(0.01, 0.44),
+    new THREE.Vector2(0.01, -0.32),
+    new THREE.Vector2(0.132, -0.295),
+    new THREE.Vector2(0.158, -0.15),
+    new THREE.Vector2(0.165, 0.0),
+    new THREE.Vector2(0.158, 0.15),
+    new THREE.Vector2(0.132, 0.295),
+    new THREE.Vector2(0.01, 0.32),
   ];
   const duffelGeo = new THREE.LatheGeometry(duffelPts, 20);
   duffelGeo.rotateX(Math.PI / 2);
   const duffelMesh = new THREE.Mesh(duffelGeo, canvasMat);
-  duffelMesh.scale.set(1.08, 0.88, 1);
+  duffelMesh.scale.set(1.06, 0.88, 1);
   duffelMesh.castShadow = true;
   duffelGroup.add(duffelMesh);
-  [-0.20, 0.20].forEach((cz) => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.014, 8, 20), strapLeatherMat);
-    ring.scale.set(1.1, 0.9, 1);
+  [-0.14, 0.14].forEach((cz) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.013, 8, 20), strapLeatherMat);
+    ring.scale.set(1.08, 0.9, 1);
     ring.position.z = cz;
     duffelGroup.add(ring);
   });
-  const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.012, 0.72), brassMat);
-  zipper.position.y = 0.15;
+  const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.012, 0.52), brassMat);
+  zipper.position.y = 0.145;
   duffelGroup.add(zipper);
   luggageGroup.add(duffelGroup);
 
-  // 5) Dark navy woven soft travel bag nestled rear-right
-  const navyBag = buildVintageSuitcase(0.46, 0.22, 0.42, navyBagMat, darkMetalMat, chromeMat, darkMetalMat);
-  navyBag.position.set(0.38, 0.11, 0.42);
-  navyBag.rotation.y = 0.08;
+  // 5) Dark navy woven soft travel bag (rear-right, clear of duffel & rear rolled rug)
+  const navyBag = buildVintageSuitcase(0.46, 0.22, 0.38, navyBagMat, darkMetalMat, chromeMat, darkMetalMat);
+  navyBag.position.set(0.38, 0.125, 0.40);
+  navyBag.rotation.y = 0.04;
   luggageGroup.add(navyBag);
 
-  // 6) Rolled traditional Yemeni wool blanket / Shamla with leather tie straps & fringed ends
+  // 6) Rolled traditional Yemeni wool blanket / Shamla spanning cleanly across rear inside rack rails
   const rugGroup = new THREE.Group();
-  rugGroup.position.set(-0.24, 0.155, 0.66);
-  rugGroup.rotation.y = -0.03;
+  rugGroup.position.set(0, 0.14, 0.84);
   const rugRoll = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.152, 0.156, 0.96, 22).rotateZ(Math.PI / 2),
+    new THREE.CylinderGeometry(0.132, 0.136, 1.12, 22).rotateZ(Math.PI / 2),
     rugMat,
   );
   rugRoll.castShadow = true;
   rugGroup.add(rugRoll);
-  // Subtle cream wool fringe tufts at both ends
-  [-0.49, 0.49].forEach((ex) => {
+  // Subtle cream wool fringe tufts at both ends (total width 1.24m, safely inside 1.44m rack)
+  [-0.585, 0.585].forEach((ex) => {
     const fringe = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.135, 0.11, 0.055, 14).rotateZ(Math.PI / 2),
+      new THREE.CylinderGeometry(0.118, 0.095, 0.052, 14).rotateZ(Math.PI / 2),
       ropeMat,
     );
     fringe.position.x = ex;
     rugGroup.add(fringe);
   });
   // Twin dark leather cinch straps binding the rolled blanket
-  [-0.28, 0.28].forEach((sx) => {
-    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.156, 0.013, 8, 22).rotateY(Math.PI / 2), strapLeatherMat);
+  [-0.34, 0.34].forEach((sx) => {
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.013, 8, 22).rotateY(Math.PI / 2), strapLeatherMat);
     tie.position.x = sx;
     rugGroup.add(tie);
   });
   luggageGroup.add(rugGroup);
 
-  // 7) Twine-bound cardboard travel parcel box
-  const parcel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.20, 0.34), cardboardMat);
-  parcel.position.set(0.34, 0.32, 0.42);
-  parcel.rotation.y = -0.06;
+  // 7) Twine-bound cardboard travel parcel box stacked cleanly atop navy bag
+  const parcel = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.30), cardboardMat);
+  parcel.position.set(0.38, 0.348, 0.40);
+  parcel.rotation.y = -0.04;
   parcel.castShadow = true;
   luggageGroup.add(parcel);
-  const twine1 = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.21, 0.012), ropeMat);
+  const twine1 = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.19, 0.012), ropeMat);
   twine1.position.copy(parcel.position);
   twine1.rotation.copy(parcel.rotation);
   luggageGroup.add(twine1);
-  const twine2 = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.21, 0.35), ropeMat);
+  const twine2 = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.19, 0.31), ropeMat);
   twine2.position.copy(parcel.position);
   twine2.rotation.copy(parcel.rotation);
   luggageGroup.add(twine2);
 
   // 8) Blue 20L utility water jerrycan (upright front-right corner)
   const jCan = new THREE.Group();
-  jCan.position.set(0.46, 0.19, -0.78);
-  jCan.rotation.y = -0.1;
+  jCan.position.set(0.42, 0.195, -0.78);
+  jCan.rotation.y = -0.06;
   const canBody = new THREE.Mesh(
-    extrudeSideProfile(roundedRectShape(0.24, 0.36, 0.03), 0.18, 0, 0.016, 0.015, 2, 8),
+    extrudeSideProfile(roundedRectShape(0.22, 0.36, 0.03), 0.18, 0, 0.016, 0.015, 2, 8),
     jerrycanMat,
   );
   canBody.castShadow = true;
   jCan.add(canBody);
   const canSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.075, 10), darkMetalMat);
-  canSpout.position.set(-0.04, 0.21, -0.06);
+  canSpout.position.set(-0.04, 0.21, -0.05);
   jCan.add(canSpout);
   const canHandle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.036, 0.11), jerrycanMat);
   canHandle.position.set(0.04, 0.21, 0.04);
   jCan.add(canHandle);
   luggageGroup.add(jCan);
 
-  // 9) Flat woven yellow nylon ratchet tie-down straps + steel buckles anchored to rack rails
-  const strapCoordsZ = [-0.62, 0.02, 0.62];
-  strapCoordsZ.forEach((sz) => {
-    const peakY = sz < -0.2 ? 0.44 : sz < 0.3 ? 0.33 : 0.32;
+  // 9) Yellow nylon ratchet tie-down straps wrapped over exact luggage tops (no distortion scale!)
+  const strapSpecs: { z: number; leftY: number; rightY: number }[] = [
+    { z: -0.66, leftY: 0.485, rightY: 0.415 },
+    { z: -0.02, leftY: 0.275, rightY: 0.31 },
+    { z: 0.40, leftY: 0.04, rightY: 0.45 },
+  ];
+  strapSpecs.forEach(({ z, leftY, rightY }) => {
+    const midY = Math.max(leftY, rightY) * 0.92;
     const strapCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-rackW / 2, 0.06, sz),
-      new THREE.Vector3(-0.62, peakY * 0.72, sz),
-      new THREE.Vector3(-0.22, peakY, sz),
-      new THREE.Vector3(0.22, peakY - 0.04, sz),
-      new THREE.Vector3(0.62, 0.26, sz),
-      new THREE.Vector3(rackW / 2, 0.06, sz),
+      new THREE.Vector3(-rackW / 2, 0.01, z),
+      new THREE.Vector3(-0.62, Math.max(0.18, leftY * 0.88), z),
+      new THREE.Vector3(-0.32, leftY, z),
+      new THREE.Vector3(0.08, Math.min(midY, Math.max(leftY, rightY) * 0.72), z),
+      new THREE.Vector3(0.38, rightY, z),
+      new THREE.Vector3(0.64, Math.max(0.20, rightY * 0.65), z),
+      new THREE.Vector3(rackW / 2, 0.01, z),
     ]);
-    const strap = new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 22, 0.014, 6, false), yellowStrapMat);
-    strap.scale.set(1, 0.42, 1.3);
+    const strap = new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 26, 0.013, 6, false), yellowStrapMat);
     luggageGroup.add(strap);
 
-    // Metallic ratchet buckle
-    const ratchet = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.032, 0.065), brushedSteelMat);
-    ratchet.position.set(0.60, 0.20, sz);
-    ratchet.rotation.z = -0.62;
+    // Metallic ratchet buckle resting directly on the right strap slope
+    const ratchet = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.032, 0.056), brushedSteelMat);
+    ratchet.position.set(0.64, Math.max(0.20, rightY * 0.65), z);
+    ratchet.rotation.z = -0.68;
     luggageGroup.add(ratchet);
   });
 
-  // Diagonal braided hemp cargo ropes securing everything forward-to-aft
+  // Diagonal braided hemp cargo ropes securing all luggage corners forward-to-aft
   const ropeDiagA = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-rackW / 2, 0.10, -rackL / 2 + 0.08),
-    new THREE.Vector3(-0.26, 0.45, -0.58),
-    new THREE.Vector3(0.22, 0.33, -0.10),
-    new THREE.Vector3(rackW / 2, 0.10, rackL / 2 - 0.10),
+    new THREE.Vector3(-rackW / 2, 0.08, -rackL / 2 + 0.08),
+    new THREE.Vector3(-0.32, 0.495, -0.66),
+    new THREE.Vector3(0.38, 0.455, 0.40),
+    new THREE.Vector3(rackW / 2, 0.08, rackL / 2 - 0.08),
   ]);
   luggageGroup.add(new THREE.Mesh(new THREE.TubeGeometry(ropeDiagA, 28, 0.009, 6, false), ropeMat));
 
   const ropeDiagB = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(rackW / 2, 0.10, -rackL / 2 + 0.08),
-    new THREE.Vector3(0.28, 0.34, -0.32),
-    new THREE.Vector3(-0.24, 0.32, 0.56),
-    new THREE.Vector3(-rackW / 2, 0.10, rackL / 2 - 0.10),
+    new THREE.Vector3(rackW / 2, 0.08, -rackL / 2 + 0.08),
+    new THREE.Vector3(0.38, 0.32, -0.24),
+    new THREE.Vector3(-0.28, 0.285, 0.84),
+    new THREE.Vector3(-rackW / 2, 0.08, rackL / 2 - 0.08),
   ]);
   luggageGroup.add(new THREE.Mesh(new THREE.TubeGeometry(ropeDiagB, 28, 0.009, 6, false), ropeMat));
 
@@ -1850,8 +1865,20 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
     auxGlowMat.emissiveIntensity = dashGlow * 0.85;
   };
 
+  const driverEyeLocal = new THREE.Vector3(-0.42, 1.57, 0.14);
+  const dashCamLocal = new THREE.Vector3(-0.41, 1.50, 0.44);
+  const lampMaterials = {
+    headlight: headlightLensMat,
+    brake: brakeLensMat,
+    reverse: reverseLensMat,
+    indLeft: indLeftMat,
+    indRight: indRightMat,
+  };
+
+  let rigRef: LandCruiserRig;
+
   const updateGauges: LandCruiserRig['updateGauges'] = (speedKmh, rpm, steerRad, gear) => {
-    steeringWheel.rotation.z = -steerRad * 2.4;
+    rigRef.steeringWheel.rotation.z = -steerRad * 2.4;
     const spT = THREE.MathUtils.clamp(Math.abs(speedKmh) / 160, 0, 1);
     speedNeedle.rotation.z = THREE.MathUtils.lerp(Math.PI * 0.75, -Math.PI * 0.75, spT);
     const rpmT = THREE.MathUtils.clamp(rpm / 6000, 0, 1);
@@ -1872,13 +1899,23 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
   };
 
   const dispose = () => {
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        geometries.add(m.geometry);
+        const ms = Array.isArray(m.material) ? m.material : [m.material];
+        ms.forEach((mat) => {
+          if (mat) materials.add(mat);
+        });
+      }
+    });
     geometries.forEach((g) => g.dispose());
     materials.forEach((m) => m.dispose());
     ownedTextures.forEach((t) => t.dispose());
     pbr.dispose();
   };
 
-  return {
+  rigRef = {
     root,
     bodyGroup,
     luggageGroup,
@@ -1888,10 +1925,14 @@ export function buildLandCruiser1985(tex: TextureLibrary, isSoftwareGl: boolean)
     rpmNeedle,
     wheels,
     exhaustTipLocal,
+    driverEyeLocal,
+    dashCamLocal,
+    lampMaterials,
     contactShadow,
     stats,
     updateLights,
     updateGauges,
     dispose,
   };
+  return rigRef;
 }

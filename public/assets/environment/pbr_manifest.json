@@ -1,0 +1,457 @@
+[
+  {
+    "label": "Dark Asphalt",
+    "slug": "asphalt_02",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/asphalt_02",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/asphalt/dark",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_diff_2k.jpg",
+        "bytes": 3075676
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_nor_gl_2k.jpg",
+        "bytes": 4943950
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_rough_2k.jpg",
+        "bytes": 2230457
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_ao_2k.jpg",
+        "bytes": 2039487
+      }
+    },
+    "totalBytes": 12289570,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 544972,
+        "size": "2K"
+      },
+      "normal.jpg": {
+        "bytes": 504938,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 212931,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 217487,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 1480328
+  },
+  {
+    "label": "Worn Asphalt",
+    "slug": "asphalt_04",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/asphalt_04",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Jenelle van Heerden",
+      "Sergej Majboroda"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/asphalt/worn",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_diff_2k.jpg",
+        "bytes": 3999385
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_nor_gl_2k.jpg",
+        "bytes": 4581129
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_rough_2k.jpg",
+        "bytes": 2281861
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_ao_2k.jpg",
+        "bytes": 2143804
+      }
+    },
+    "totalBytes": 13006179,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 314854,
+        "size": "2K"
+      },
+      "normal.jpg": {
+        "bytes": 200454,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 40465,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 59017,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 614790
+  },
+  {
+    "label": "Patched Asphalt",
+    "slug": "aerial_asphalt_01",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/aerial_asphalt_01",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/asphalt/patched",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_diff_2k.jpg",
+        "bytes": 2802005
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_nor_gl_2k.jpg",
+        "bytes": 2751902
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_rough_2k.jpg",
+        "bytes": 1392536
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_ao_2k.jpg",
+        "bytes": 1929805
+      }
+    },
+    "totalBytes": 8876248,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 487787,
+        "size": "2K"
+      },
+      "normal.jpg": {
+        "bytes": 161316,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 84102,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 154371,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 887576
+  },
+  {
+    "label": "Rocky Mountain",
+    "slug": "aerial_rocks_02",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/aerial_rocks_02",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/rocks/mountain",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_rocks_02/aerial_rocks_02_diff_2k.jpg",
+        "bytes": 2914545
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_rocks_02/aerial_rocks_02_nor_gl_2k.jpg",
+        "bytes": 4300188
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_rocks_02/aerial_rocks_02_rough_2k.jpg",
+        "bytes": 1475961
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_rocks_02/aerial_rocks_02_ao_2k.jpg",
+        "bytes": 1342810
+      }
+    },
+    "totalBytes": 10033504,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 1158554,
+        "size": "2K"
+      },
+      "normal.jpg": {
+        "bytes": 545599,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 140203,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 133936,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 1978292
+  },
+  {
+    "label": "Cliff Rock",
+    "slug": "cliff_side",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/cliff_side",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "James Ray Cock",
+      "Jenelle van Heerden",
+      "Dario Barresi"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/rocks/cliff",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_diff_2k.jpg",
+        "bytes": 3387348
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_nor_gl_2k.jpg",
+        "bytes": 3585856
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_rough_2k.jpg",
+        "bytes": 1765122
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_ao_2k.jpg",
+        "bytes": 1248581
+      }
+    },
+    "totalBytes": 9986907,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 686823,
+        "size": "2K"
+      },
+      "normal.jpg": {
+        "bytes": 268456,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 45093,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 83270,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 1083642
+  },
+  {
+    "label": "Gravel",
+    "slug": "gravel_concrete_03",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/gravel_concrete_03",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/ground/gravel",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_concrete_03/gravel_concrete_03_diff_2k.jpg",
+        "bytes": 3495448
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_concrete_03/gravel_concrete_03_nor_gl_2k.jpg",
+        "bytes": 3365934
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_concrete_03/gravel_concrete_03_rough_2k.jpg",
+        "bytes": 1537093
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_concrete_03/gravel_concrete_03_ao_2k.jpg",
+        "bytes": 1823687
+      }
+    },
+    "totalBytes": 10222162,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 154011,
+        "size": "1K"
+      },
+      "normal.jpg": {
+        "bytes": 134135,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 13170,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 39704,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 341020
+  },
+  {
+    "label": "Mountain Soil",
+    "slug": "dry_ground_rocks",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/dry_ground_rocks",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/ground/soil",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dry_ground_rocks/dry_ground_rocks_diff_2k.jpg",
+        "bytes": 3428360
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dry_ground_rocks/dry_ground_rocks_nor_gl_2k.jpg",
+        "bytes": 5336020
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dry_ground_rocks/dry_ground_rocks_rough_2k.jpg",
+        "bytes": 1890402
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dry_ground_rocks/dry_ground_rocks_ao_2k.jpg",
+        "bytes": 2361466
+      }
+    },
+    "totalBytes": 13016248,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 327969,
+        "size": "1K"
+      },
+      "normal.jpg": {
+        "bytes": 672552,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 166969,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 267878,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 1435368
+  },
+  {
+    "label": "Concrete Wall",
+    "slug": "concrete_wall_008",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/concrete_wall_008",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Dario Barresi",
+      "Charlotte Baglioni"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/concrete/wall",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_diff_2k.jpg",
+        "bytes": 2666189
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_nor_gl_2k.jpg",
+        "bytes": 2342650
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_rough_2k.jpg",
+        "bytes": 1458273
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_ao_2k.jpg",
+        "bytes": 2733036
+      }
+    },
+    "totalBytes": 9200148,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 78851,
+        "size": "1K"
+      },
+      "normal.jpg": {
+        "bytes": 43274,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 12249,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 139739,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 274113
+  },
+  {
+    "label": "Road Barrier Concrete",
+    "slug": "concrete_wall_004",
+    "source": "Poly Haven",
+    "pageUrl": "https://polyhaven.com/a/concrete_wall_004",
+    "license": "CC0 1.0 (Public Domain)",
+    "authors": [
+      "Dario Barresi",
+      "Charlotte Baglioni"
+    ],
+    "resolution": "2K",
+    "dir": "/assets/materials/concrete/barrier",
+    "files": {
+      "albedo.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_004/concrete_wall_004_diff_2k.jpg",
+        "bytes": 2014170
+      },
+      "normal.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_004/concrete_wall_004_nor_gl_2k.jpg",
+        "bytes": 4317287
+      },
+      "roughness.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_004/concrete_wall_004_rough_2k.jpg",
+        "bytes": 934210
+      },
+      "ao.jpg": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_004/concrete_wall_004_ao_2k.jpg",
+        "bytes": 3788969
+      }
+    },
+    "totalBytes": 11054636,
+    "optimizedFiles": {
+      "albedo.jpg": {
+        "bytes": 67124,
+        "size": "1K"
+      },
+      "normal.jpg": {
+        "bytes": 218903,
+        "size": "1K"
+      },
+      "roughness.jpg": {
+        "bytes": 6378,
+        "size": "1K"
+      },
+      "ao.jpg": {
+        "bytes": 200523,
+        "size": "1K"
+      }
+    },
+    "optimizedBytes": 492928
+  }
+]

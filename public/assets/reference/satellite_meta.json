@@ -1,0 +1,15 @@
+{
+  "zoom": 17,
+  "x0": 81640,
+  "x1": 81646,
+  "y0": 60627,
+  "y1": 60633,
+  "latNorth": 13.360226634251994,
+  "latSouth": 13.341520159660128,
+  "lonWest": 44.23095703125,
+  "lonEast": 44.25018310546875,
+  "pixelSize": "2048x2051",
+  "source": "Esri World Imagery (ArcGIS)",
+  "license": "Esri / Maxar / Earthstar Geographics imagery \u2014 used as local georeferenced terrain albedo & verification reference",
+  "boundsNote": "Covers full 3,120m OSRM driving route from Al-Ala School to Al-Jeel Al-Jadeed School plus margin."
+}

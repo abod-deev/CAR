@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tileableErosionFbm } from './erosion';
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -27,10 +28,26 @@ function finalizeTexture(
 
 export interface TextureLibrary {
   asphaltMap: THREE.CanvasTexture;
+  asphaltWornMap: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
+  asphaltNormal: THREE.CanvasTexture;
+  asphaltRoughness: THREE.CanvasTexture;
   terrainMap: THREE.CanvasTexture;
   terrainBump: THREE.CanvasTexture;
+  terrainNormal: THREE.CanvasTexture;
+  terrainRoughness: THREE.CanvasTexture;
+  terrainAo: THREE.CanvasTexture;
+  rockCliffMap: THREE.CanvasTexture;
+  rockCliffBump: THREE.CanvasTexture;
+  rockCliffNormal: THREE.CanvasTexture;
+  rockCliffRoughness: THREE.CanvasTexture;
+  rockCliffAo: THREE.CanvasTexture;
+  concreteWallMap: THREE.CanvasTexture;
+  concreteWallNormal: THREE.CanvasTexture;
+  concreteWallRoughness: THREE.CanvasTexture;
   sidewalkMap: THREE.CanvasTexture;
+  sidewalkNormal: THREE.CanvasTexture;
+  sidewalkRoughness: THREE.CanvasTexture;
   curbMap: THREE.CanvasTexture;
   speedBumpMap: THREE.CanvasTexture;
   tireTreadMap: THREE.CanvasTexture;
@@ -39,6 +56,8 @@ export interface TextureLibrary {
   canvasLuggageMap: THREE.CanvasTexture;
   yemenFlagMap: THREE.CanvasTexture;
   habashStoneMap: THREE.CanvasTexture;
+  habashStoneNormal: THREE.CanvasTexture;
+  habashStoneRoughness: THREE.CanvasTexture;
   sanaaFacades: THREE.CanvasTexture[];
   shopShutters: THREE.CanvasTexture[];
   contactShadowMap: THREE.CanvasTexture;
@@ -47,6 +66,72 @@ export interface TextureLibrary {
   createRoadSignTexture: (title: string, sub?: string, kind?: 'warning' | 'stop' | 'direction' | 'speed') => THREE.CanvasTexture;
   createPlateTexture: (code: string) => THREE.CanvasTexture;
   dispose: () => void;
+}
+
+/** Converts a seamless tileable height canvas into linear PBR normal, roughness, and AO canvases. */
+function derivePbrFromHeight(
+  heightCanvas: HTMLCanvasElement,
+  normalStrength: number,
+  roughMin: number,
+  roughMax: number,
+  aoContrast = 0.55,
+): { normal: HTMLCanvasElement; roughness: HTMLCanvasElement; ao: HTMLCanvasElement } {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const src = heightCanvas.getContext('2d')!.getImageData(0, 0, w, h).data;
+
+  const [nC, nCtx] = makeCanvas(w, h);
+  const [rC, rCtx] = makeCanvas(w, h);
+  const [aC, aCtx] = makeCanvas(w, h);
+  const nImg = nCtx.createImageData(w, h);
+  const rImg = rCtx.createImageData(w, h);
+  const aImg = aCtx.createImageData(w, h);
+
+  const sample = (x: number, y: number) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const hC = sample(x, y);
+      const hL = sample(x - 1, y);
+      const hR = sample(x + 1, y);
+      const hU = sample(x, y - 1);
+      const hD = sample(x, y + 1);
+
+      let nx = (hL - hR) * normalStrength;
+      let ny = (hU - hD) * normalStrength;
+      const nz = 1.0;
+      const inv = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx *= inv;
+      ny *= inv;
+
+      const idx = (y * w + x) * 4;
+      nImg.data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      nImg.data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      nImg.data[idx + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
+      nImg.data[idx + 3] = 255;
+
+      // Recesses / fissures are rougher (dusty) & more occluded; ridges catch subtle mineral sheen
+      const rVal = roughMax - hC * (roughMax - roughMin);
+      const rb = Math.round(Math.max(0, Math.min(1, rVal)) * 255);
+      rImg.data[idx] = rb;
+      rImg.data[idx + 1] = rb;
+      rImg.data[idx + 2] = rb;
+      rImg.data[idx + 3] = 255;
+
+      const avgNeigh = (hL + hR + hU + hD) * 0.25;
+      const cavity = Math.max(0, avgNeigh - hC) * 2.8;
+      const aoVal = Math.max(0.32, Math.min(1.0, 1.0 - cavity * aoContrast - (1 - hC) * 0.22));
+      const ab = Math.round(aoVal * 255);
+      aImg.data[idx] = ab;
+      aImg.data[idx + 1] = ab;
+      aImg.data[idx + 2] = ab;
+      aImg.data[idx + 3] = 255;
+    }
+  }
+  nCtx.putImageData(nImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  aCtx.putImageData(aImg, 0, 0);
+  return { normal: nC, roughness: rC, ao: aC };
 }
 
 function createSanaaFacade(variant: number, anisotropy: number): THREE.CanvasTexture {
@@ -209,53 +294,62 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     return t;
   };
 
-  // 1. Damaged Sana'a Asphalt + Bump
+  // 1. Realistic Deep Black Yemeni Highway & Mountain Basalt Asphalt + Bump
   const [asphC, asphCtx] = makeCanvas(512, 512);
   const [asphBumpC, asphBumpCtx] = makeCanvas(512, 512);
-  asphCtx.fillStyle = '#3b3936';
+  asphCtx.fillStyle = '#090a0c';
   asphCtx.fillRect(0, 0, 512, 512);
   asphBumpCtx.fillStyle = '#808080';
   asphBumpCtx.fillRect(0, 0, 512, 512);
 
-  // Aggregate mineral noise
-  for (let i = 0; i < 24000; i++) {
+  // Dense crushed black basalt micro-aggregate (real simulator tarmac grain)
+  for (let i = 0; i < 36000; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const v = 42 + Math.floor(Math.random() * 44);
-    asphCtx.fillStyle = `rgb(${v + 4},${v + 1},${v - 2})`;
+    const spark = Math.random() > 0.94 ? 10 : 0;
+    const v = 5 + Math.floor(Math.random() * 14) + spark;
+    asphCtx.fillStyle = `rgb(${v},${v},${v + 1})`;
     asphCtx.fillRect(x, y, 2, 2);
-    const bv = 95 + Math.floor(Math.random() * 65);
+    const bv = 72 + Math.floor(Math.random() * 112);
     asphBumpCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
     asphBumpCtx.fillRect(x, y, 2, 2);
   }
 
-  // Realistic tar patches
+  // Subtle longitudinal bitumen compaction streaks
+  for (let i = 0; i < 42; i++) {
+    const sx = Math.random() * 512;
+    const sw = 2 + Math.random() * 8;
+    asphCtx.fillStyle = i % 2 === 0 ? 'rgba(3,4,5,0.22)' : 'rgba(20,21,24,0.12)';
+    asphCtx.fillRect(sx, 0, sw, 512);
+  }
+
+  // Authentic dark bitumen seal patches
   const patches = [
     [90, 120, 68, 52],
     [340, 290, 82, 46],
     [160, 410, 54, 42],
   ];
   patches.forEach(([x, y, w, h]) => {
-    asphCtx.fillStyle = 'rgba(34,32,30,0.68)';
+    asphCtx.fillStyle = 'rgba(4,5,6,0.72)';
     asphCtx.fillRect(x, y, w, h);
-    asphCtx.strokeStyle = 'rgba(20,18,17,0.85)';
+    asphCtx.strokeStyle = 'rgba(2,2,3,0.9)';
     asphCtx.lineWidth = 2;
     asphCtx.strokeRect(x, y, w, h);
   });
 
-  // Cracks
-  asphCtx.strokeStyle = 'rgba(18,16,15,0.65)';
-  asphBumpCtx.strokeStyle = '#303030';
+  // Fine tar-sealed longitudinal/diagonal cracks
+  asphCtx.strokeStyle = 'rgba(2,3,4,0.88)';
+  asphBumpCtx.strokeStyle = '#242424';
   for (let i = 0; i < 6; i++) {
-    let cx = 60 + Math.random() * 390;
+    let cx = 56 + Math.random() * 400;
     let cy = Math.random() * 512;
-    asphCtx.lineWidth = 1.5;
+    asphCtx.lineWidth = 1.6;
     asphCtx.beginPath();
     asphBumpCtx.beginPath();
     asphCtx.moveTo(cx, cy);
     asphBumpCtx.moveTo(cx, cy);
     for (let s = 0; s < 10; s++) {
-      cx += (Math.random() - 0.5) * 32;
+      cx += (Math.random() - 0.5) * 28;
       cy += 12 + Math.random() * 18;
       asphCtx.lineTo(cx, cy);
       asphBumpCtx.lineTo(cx, cy);
@@ -264,73 +358,260 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     asphBumpCtx.stroke();
   }
 
-  // Dusty Yemeni sand blowing onto both road shoulders
-  const leftDust = asphCtx.createLinearGradient(0, 0, 110, 0);
-  leftDust.addColorStop(0, 'rgba(176,141,101,0.85)');
-  leftDust.addColorStop(0.45, 'rgba(154,123,88,0.28)');
-  leftDust.addColorStop(1, 'rgba(154,123,88,0)');
+  // Subtle dual wheel-track wear lanes (slightly darker polished rubber)
+  const drawTrackBand = (cx: number, width: number) => {
+    const grad = asphCtx.createLinearGradient(cx - width / 2, 0, cx + width / 2, 0);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.5, 'rgba(2,3,4,0.48)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    asphCtx.fillStyle = grad;
+    asphCtx.fillRect(cx - width / 2, 0, width, 512);
+  };
+  drawTrackBand(138, 62);
+  drawTrackBand(206, 50);
+  drawTrackBand(306, 50);
+  drawTrackBand(374, 62);
+
+  // Tight dark curb-edge grit strictly in outer 16px so tarmac remains unmistakably jet-black
+  const leftDust = asphCtx.createLinearGradient(0, 0, 18, 0);
+  leftDust.addColorStop(0, 'rgba(28,25,22,0.72)');
+  leftDust.addColorStop(1, 'rgba(12,11,10,0)');
   asphCtx.fillStyle = leftDust;
-  asphCtx.fillRect(0, 0, 115, 512);
+  asphCtx.fillRect(0, 0, 18, 512);
 
-  const rightDust = asphCtx.createLinearGradient(512, 0, 402, 0);
-  rightDust.addColorStop(0, 'rgba(176,141,101,0.85)');
-  rightDust.addColorStop(0.45, 'rgba(154,123,88,0.28)');
-  rightDust.addColorStop(1, 'rgba(154,123,88,0)');
+  const rightDust = asphCtx.createLinearGradient(512, 0, 494, 0);
+  rightDust.addColorStop(0, 'rgba(28,25,22,0.72)');
+  rightDust.addColorStop(1, 'rgba(12,11,10,0)');
   asphCtx.fillStyle = rightDust;
-  asphCtx.fillRect(397, 0, 115, 512);
+  asphCtx.fillRect(494, 0, 18, 512);
 
-  // Subtle tire wear wheel tracks
-  asphCtx.fillStyle = 'rgba(25,24,22,0.16)';
-  asphCtx.fillRect(140, 0, 56, 512);
-  asphCtx.fillRect(316, 0, 56, 512);
-
-  // Faded Yemeni dashed centerline
-  asphCtx.fillStyle = 'rgba(232,196,98,0.72)';
+  // Crisp realistic weathered ochre-yellow dashed centerline
+  asphCtx.fillStyle = 'rgba(226,178,52,0.92)';
   for (let y = 24; y < 512; y += 128) {
-    asphCtx.fillRect(250, y, 12, 72);
+    asphCtx.fillRect(250, y, 12, 74);
   }
-  // Weathered side edge lines
-  asphCtx.fillStyle = 'rgba(232,226,214,0.42)';
-  asphCtx.fillRect(34, 0, 6, 512);
-  asphCtx.fillRect(472, 0, 6, 512);
+  // Subtle wear speckle over painted dashes
+  for (let i = 0; i < 480; i++) {
+    asphCtx.fillStyle = 'rgba(10,11,13,0.42)';
+    asphCtx.fillRect(250 + Math.random() * 12, Math.random() * 512, 2, 2);
+  }
+  // Crisp slightly-weathered white edge lines
+  asphCtx.fillStyle = 'rgba(220,218,212,0.84)';
+  asphCtx.fillRect(30, 0, 7, 512);
+  asphCtx.fillRect(475, 0, 7, 512);
 
   const asphaltMap = track(finalizeTexture(asphC, anisotropy, true, 1, 1));
   const asphaltBump = track(finalizeTexture(asphBumpC, anisotropy, false, 1, 1));
 
-  // 2. Yemeni Highland Soil & Basalt Terrain
-  const [terC, terCtx] = makeCanvas(512, 512);
-  const [terBumpC, terBumpCtx] = makeCanvas(512, 512);
-  terCtx.fillStyle = '#a47d57';
-  terCtx.fillRect(0, 0, 512, 512);
-  terBumpCtx.fillStyle = '#808080';
-  terBumpCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 18000; i++) {
+  // 1b. Deep Black Al-Silw Mountain Asphalt (rich jet-black tarmac with subtle tar patches)
+  const [wornC, wornCtx] = makeCanvas(512, 512);
+  wornCtx.drawImage(asphC, 0, 0);
+  const mountainPatches = [
+    [66, 48, 124, 78],
+    [282, 170, 134, 92],
+    [118, 332, 146, 80],
+    [338, 405, 94, 72],
+  ];
+  mountainPatches.forEach(([x, y, w, h], i) => {
+    wornCtx.fillStyle = i % 2 === 0 ? 'rgba(4,5,7,0.78)' : 'rgba(16,18,21,0.45)';
+    wornCtx.fillRect(x, y, w, h);
+    wornCtx.strokeStyle = 'rgba(2,2,3,0.92)';
+    wornCtx.lineWidth = 2;
+    wornCtx.strokeRect(x, y, w, h);
+  });
+  for (let i = 0; i < 8000; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const tone = Math.random();
-    if (tone < 0.35) terCtx.fillStyle = 'rgba(130,94,62,0.48)';
-    else if (tone < 0.72) terCtx.fillStyle = 'rgba(186,151,110,0.44)';
-    else terCtx.fillStyle = 'rgba(84,70,58,0.4)';
-    terCtx.fillRect(x, y, 3 + Math.random() * 4, 2 + Math.random() * 3);
-    const bv = 70 + Math.floor(Math.random() * 110);
-    terBumpCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    terBumpCtx.fillRect(x, y, 3, 3);
+    const s = 6 + Math.floor(Math.random() * 18);
+    wornCtx.fillStyle = `rgba(${s},${s},${s + 1},0.36)`;
+    wornCtx.fillRect(x, y, 2, 2);
   }
-  const terrainMap = track(finalizeTexture(terC, anisotropy, true, 28, 28));
-  const terrainBump = track(finalizeTexture(terBumpC, anisotropy, false, 28, 28));
+  const asphaltWornMap = track(finalizeTexture(wornC, anisotropy, true, 1, 1));
 
-  // 3. Stone Sidewalk Paving
+  // 1c. Real Tangent-Space Normal Map & Matte Roughness Map (NO milky glare!)
+  const bumpData = asphBumpCtx.getImageData(0, 0, 512, 512).data;
+  const [normC, normCtx] = makeCanvas(512, 512);
+  const normImg = normCtx.createImageData(512, 512);
+  const [roughC, roughCtx] = makeCanvas(512, 512);
+  const roughImg = roughCtx.createImageData(512, 512);
+  const strength = 2.6;
+  for (let y = 0; y < 512; y++) {
+    for (let x = 0; x < 512; x++) {
+      const idx = (y * 512 + x) * 4;
+      const xL = (x + 511) & 511;
+      const xR = (x + 1) & 511;
+      const yU = (y + 511) & 511;
+      const yD = (y + 1) & 511;
+      const hL = bumpData[(y * 512 + xL) * 4] / 255;
+      const hR = bumpData[(y * 512 + xR) * 4] / 255;
+      const hU = bumpData[(yU * 512 + x) * 4] / 255;
+      const hD = bumpData[(yD * 512 + x) * 4] / 255;
+      let nx = (hL - hR) * strength;
+      let ny = (hU - hD) * strength;
+      const nz = 1.0;
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx *= invLen;
+      ny *= invLen;
+      normImg.data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normImg.data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normImg.data[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      normImg.data[idx + 3] = 255;
+
+      // Grounded matte basalt asphalt: subtle tire-track sheen (0.74), rough matte aggregate (0.88..0.96)
+      const edgeDist = Math.abs(x - 256) / 256;
+      const inTrack =
+        Math.abs(x - 138) < 26 || Math.abs(x - 206) < 22 || Math.abs(x - 306) < 22 || Math.abs(x - 374) < 26;
+      const trackSmooth = inTrack ? -0.10 : 0;
+      const rVal = Math.max(0.72, Math.min(0.97, 0.86 + edgeDist * 0.08 + trackSmooth + (bumpData[idx] - 128) / 1100));
+      const rb = Math.round(rVal * 255);
+      roughImg.data[idx] = rb;
+      roughImg.data[idx + 1] = rb;
+      roughImg.data[idx + 2] = rb;
+      roughImg.data[idx + 3] = 255;
+    }
+  }
+  normCtx.putImageData(normImg, 0, 0);
+  roughCtx.putImageData(roughImg, 0, 0);
+  const asphaltNormal = track(finalizeTexture(normC, anisotropy, false, 1, 1));
+  const asphaltRoughness = track(finalizeTexture(roughC, anisotropy, false, 1, 1));
+
+  // 2. Erosion-Driven Basalt Rock & Scree Terrain PBR Set (Albedo + Normal + Roughness + AO)
+  const [terC, terCtx] = makeCanvas(256, 256);
+  const [terBumpC, terBumpCtx] = makeCanvas(256, 256);
+  const terImg = terCtx.createImageData(256, 256);
+  const terBumpImg = terBumpCtx.createImageData(256, 256);
+  for (let y = 0; y < 256; y++) {
+    const v = y / 256;
+    for (let x = 0; x < 256; x++) {
+      const u = x / 256;
+      const e = tileableErosionFbm(u, v, 6, 4, 3);
+      const strata = 0.5 + 0.5 * Math.sin(v * Math.PI * 14 + e * 3.8);
+      const hVal = Math.max(0, Math.min(1, e * 0.72 + strata * 0.28));
+      const idx = (y * 256 + x) * 4;
+      const shade = Math.round(98 + hVal * 74);
+      terImg.data[idx] = shade;
+      terImg.data[idx + 1] = Math.round(shade * 0.98);
+      terImg.data[idx + 2] = Math.round(shade * 0.94);
+      terImg.data[idx + 3] = 255;
+      const bv = Math.round(hVal * 255);
+      terBumpImg.data[idx] = bv;
+      terBumpImg.data[idx + 1] = bv;
+      terBumpImg.data[idx + 2] = bv;
+      terBumpImg.data[idx + 3] = 255;
+    }
+  }
+  terCtx.putImageData(terImg, 0, 0);
+  terBumpCtx.putImageData(terBumpImg, 0, 0);
+  // Crisp angular scree pebbles overlay
+  for (let i = 0; i < 4200; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const w = 1.5 + Math.random() * 4.5;
+    const h = 1.5 + Math.random() * 3.2;
+    const tone = Math.random();
+    terCtx.fillStyle = tone < 0.36 ? 'rgba(66,60,55,0.40)' : tone < 0.72 ? 'rgba(176,168,154,0.26)' : 'rgba(112,104,92,0.32)';
+    terCtx.fillRect(x, y, w, h);
+    const bv = tone < 0.36 ? 48 : tone < 0.72 ? 210 : 126;
+    terBumpCtx.fillStyle = `rgba(${bv},${bv},${bv},0.48)`;
+    terBumpCtx.fillRect(x, y, w, h);
+  }
+  const terPbr = derivePbrFromHeight(terBumpC, 3.4, 0.78, 0.98, 0.65);
+  // repeat (1,1) because terrain meshes already bake world-meter UVs!
+  const terrainMap = track(finalizeTexture(terC, anisotropy, true, 1, 1));
+  const terrainBump = track(finalizeTexture(terBumpC, anisotropy, false, 1, 1));
+  const terrainNormal = track(finalizeTexture(terPbr.normal, anisotropy, false, 1, 1));
+  const terrainRoughness = track(finalizeTexture(terPbr.roughness, anisotropy, false, 1, 1));
+  const terrainAo = track(finalizeTexture(terPbr.ao, anisotropy, false, 1, 1));
+
+  // 2b. Stratified Dark Volcanic Basalt Cliff Rock PBR Set (Erosion Fractures + Normal + Roughness + AO)
+  const [cliffC, cliffCtx] = makeCanvas(256, 256);
+  const [cliffBC, cliffBCtx] = makeCanvas(256, 256);
+  const cliffImg = cliffCtx.createImageData(256, 256);
+  const cliffBImg = cliffBCtx.createImageData(256, 256);
+  for (let y = 0; y < 256; y++) {
+    const v = y / 256;
+    for (let x = 0; x < 256; x++) {
+      const u = x / 256;
+      const e = tileableErosionFbm(u, v, 5, 4, 9);
+      const band = 0.5 + 0.5 * Math.sin(v * Math.PI * 18 + e * 4.6);
+      const crack = Math.pow(Math.max(0, 1 - Math.abs(e * 2 - 1)), 4.0);
+      const hVal = Math.max(0, Math.min(1, (e * 0.55 + band * 0.45) * (1 - crack * 0.65)));
+      const idx = (y * 256 + x) * 4;
+      const base = 42 + hVal * 72;
+      cliffImg.data[idx] = Math.round(base * 1.12);
+      cliffImg.data[idx + 1] = Math.round(base * 0.98);
+      cliffImg.data[idx + 2] = Math.round(base * 0.86);
+      cliffImg.data[idx + 3] = 255;
+      const bv = Math.round(hVal * 255);
+      cliffBImg.data[idx] = bv;
+      cliffBImg.data[idx + 1] = bv;
+      cliffBImg.data[idx + 2] = bv;
+      cliffBImg.data[idx + 3] = 255;
+    }
+  }
+  cliffCtx.putImageData(cliffImg, 0, 0);
+  cliffBCtx.putImageData(cliffBImg, 0, 0);
+  const cliffPbr = derivePbrFromHeight(cliffBC, 4.2, 0.64, 0.97, 0.78);
+  const rockCliffMap = track(finalizeTexture(cliffC, anisotropy, true, 1, 1));
+  const rockCliffBump = track(finalizeTexture(cliffBC, anisotropy, false, 1, 1));
+  const rockCliffNormal = track(finalizeTexture(cliffPbr.normal, anisotropy, false, 1, 1));
+  const rockCliffRoughness = track(finalizeTexture(cliffPbr.roughness, anisotropy, false, 1, 1));
+  const rockCliffAo = track(finalizeTexture(cliffPbr.ao, anisotropy, false, 1, 1));
+
+  // 2c. Concrete Retaining Wall PBR Set with Expansion Joints & Weathering Streaks
+  const [wallC, wallCtx] = makeCanvas(256, 256);
+  const [wallH, wallHCtx] = makeCanvas(256, 256);
+  wallCtx.fillStyle = '#8b8478';
+  wallCtx.fillRect(0, 0, 256, 256);
+  wallHCtx.fillStyle = '#9a9a9a';
+  wallHCtx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 32) {
+    wallCtx.fillStyle = 'rgba(42,38,34,0.48)';
+    wallCtx.fillRect(x, 0, 2, 256);
+    wallHCtx.fillStyle = '#2c2c2c';
+    wallHCtx.fillRect(x, 0, 2, 256);
+    const drip = wallCtx.createLinearGradient(0, 0, 0, 120 + Math.random() * 100);
+    drip.addColorStop(0, 'rgba(54,46,38,0.48)');
+    drip.addColorStop(1, 'rgba(54,46,38,0)');
+    wallCtx.fillStyle = drip;
+    wallCtx.fillRect(x + 6 + Math.random() * 14, 0, 5 + Math.random() * 8, 256);
+  }
+  for (let i = 0; i < 4200; i++) {
+    const wx = Math.random() * 256;
+    const wy = Math.random() * 256;
+    const v = 105 + Math.floor(Math.random() * 50);
+    wallCtx.fillStyle = `rgba(${v},${v - 4},${v - 10},0.28)`;
+    wallCtx.fillRect(wx, wy, 2, 2);
+    const hv = 108 + Math.floor(Math.random() * 82);
+    wallHCtx.fillStyle = `rgba(${hv},${hv},${hv},0.35)`;
+    wallHCtx.fillRect(wx, wy, 2, 2);
+  }
+  const wallPbr = derivePbrFromHeight(wallH, 2.4, 0.72, 0.96, 0.5);
+  const concreteWallMap = track(finalizeTexture(wallC, anisotropy, true, 2, 1));
+  const concreteWallNormal = track(finalizeTexture(wallPbr.normal, anisotropy, false, 2, 1));
+  const concreteWallRoughness = track(finalizeTexture(wallPbr.roughness, anisotropy, false, 2, 1));
+
+  // 3. Stone Sidewalk Paving PBR Set
   const [swC, swCtx] = makeCanvas(256, 256);
-  swCtx.fillStyle = '#b4a591';
+  const [swH, swHCtx] = makeCanvas(256, 256);
+  swCtx.fillStyle = '#9b8d7a';
   swCtx.fillRect(0, 0, 256, 256);
+  swHCtx.fillStyle = '#383838';
+  swHCtx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 32) {
     for (let x = 0; x < 256; x += 32) {
       const shade = 152 + Math.floor(Math.random() * 26);
       swCtx.fillStyle = `rgb(${shade + 8},${shade},${shade - 12})`;
       swCtx.fillRect(x + 2, y + 2, 28, 28);
+      const hv = 175 + Math.floor(Math.random() * 48);
+      swHCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      swHCtx.fillRect(x + 2, y + 2, 28, 28);
     }
   }
+  const swPbr = derivePbrFromHeight(swH, 2.8, 0.66, 0.95, 0.6);
   const sidewalkMap = track(finalizeTexture(swC, anisotropy, true, 1, 2));
+  const sidewalkNormal = track(finalizeTexture(swPbr.normal, anisotropy, false, 1, 2));
+  const sidewalkRoughness = track(finalizeTexture(swPbr.roughness, anisotropy, false, 1, 2));
 
   // 4. Painted Black & White Yemeni Curb
   const [curbC, curbCtx] = makeCanvas(256, 64);
@@ -448,18 +729,27 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
   yemenFlagMap.wrapS = THREE.ClampToEdgeWrapping;
   yemenFlagMap.wrapT = THREE.ClampToEdgeWrapping;
 
-  // 11. Habash Basalt Stone Wall
+  // 11. Habash Basalt Stone Wall PBR Set
   const [hbC, hbCtx] = makeCanvas(256, 256);
-  hbCtx.fillStyle = '#5a534c';
+  const [hbH, hbHCtx] = makeCanvas(256, 256);
+  hbCtx.fillStyle = '#48423b';
   hbCtx.fillRect(0, 0, 256, 256);
+  hbHCtx.fillStyle = '#2d2d2d';
+  hbHCtx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 32) {
     for (let x = (y % 64 === 0 ? 0 : -24); x < 256; x += 54) {
       const v = 56 + Math.floor(Math.random() * 28);
       hbCtx.fillStyle = `rgb(${v + 4},${v + 1},${v - 2})`;
       hbCtx.fillRect(x + 2, y + 2, 50, 28);
+      const hv = 165 + Math.floor(Math.random() * 64);
+      hbHCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      hbHCtx.fillRect(x + 2, y + 2, 50, 28);
     }
   }
+  const hbPbr = derivePbrFromHeight(hbH, 3.6, 0.72, 0.96, 0.7);
   const habashStoneMap = track(finalizeTexture(hbC, anisotropy, true, 3, 1));
+  const habashStoneNormal = track(finalizeTexture(hbPbr.normal, anisotropy, false, 3, 1));
+  const habashStoneRoughness = track(finalizeTexture(hbPbr.roughness, anisotropy, false, 3, 1));
 
   // 12. Soft Radial Contact Shadow
   const [shC, shCtx] = makeCanvas(256, 256);
@@ -611,7 +901,7 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     ctx.textBaseline = 'middle';
     ctx.fillText('اليمن', 28, 30);
     ctx.font = 'bold 16px Tajawal, sans-serif';
-    ctx.fillText('صنعاء', 28, 56);
+    ctx.fillText('تعز', 28, 56);
     ctx.strokeStyle = '#1d1b19';
     ctx.lineWidth = 5;
     ctx.strokeRect(2, 2, 252, 76);
@@ -626,10 +916,26 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
 
   return {
     asphaltMap,
+    asphaltWornMap,
     asphaltBump,
+    asphaltNormal,
+    asphaltRoughness,
     terrainMap,
     terrainBump,
+    terrainNormal,
+    terrainRoughness,
+    terrainAo,
+    rockCliffMap,
+    rockCliffBump,
+    rockCliffNormal,
+    rockCliffRoughness,
+    rockCliffAo,
+    concreteWallMap,
+    concreteWallNormal,
+    concreteWallRoughness,
     sidewalkMap,
+    sidewalkNormal,
+    sidewalkRoughness,
     curbMap,
     speedBumpMap,
     tireTreadMap,
@@ -638,6 +944,8 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     canvasLuggageMap,
     yemenFlagMap,
     habashStoneMap,
+    habashStoneNormal,
+    habashStoneRoughness,
     sanaaFacades,
     shopShutters,
     contactShadowMap,

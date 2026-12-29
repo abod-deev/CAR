@@ -1,0 +1,53 @@
+{
+  "segment": "مدرسة العلاء (الظهرين – الصلو) ← مدرسة الجيل الجديد",
+  "origin": {
+    "nameAr": "مدرسة العلاء — الظهرين",
+    "lat": 13.3459732,
+    "lon": 44.2394084,
+    "elevM_GLO30": 1689.16,
+    "source": "OpenStreetMap node/5392775208"
+  },
+  "destination": {
+    "nameAr": "مدرسة الجيل الجديد",
+    "lat": 13.3550315,
+    "lon": 44.2445297,
+    "elevM_GLO30": 1677.0,
+    "source": "User exact GPS"
+  },
+  "route": {
+    "distanceM": 3120,
+    "points": 69,
+    "source": "OSRM / OpenStreetMap (ways 398368174, 398361405 — highway=unclassified, surface=unpaved)",
+    "license": "ODbL 1.0"
+  },
+  "buildings": {
+    "count": 550,
+    "source": "Microsoft Global ML Building Footprints (2026-02-03, quadkey 122313310)",
+    "license": "ODbL 1.0",
+    "heightVerified": false,
+    "osmBuildingsCount": 0,
+    "note": "OSM had 0 mapped building polygons in this rural village; all 550 real footprints were extracted from Microsoft ML dataset and visually verified against Esri World Imagery z17. Height attribute was -1 (unavailable), so heights are realistic 1-2 story estimates."
+  },
+  "dem": {
+    "source": "ESA Copernicus DEM GLO-30 (COG GeoTIFF, 30.08m x 30.72m)",
+    "type": "DSM (Digital Surface Model)",
+    "crs": "EPSG:4326 / EGM2008",
+    "crossCheck": "Verified against Open-Meteo Copernicus GLO-90 & ASTER 30m (row 0 = latMin).",
+    "license": "Open / Free (Copernicus WorldDEM-30 / ESA)"
+  },
+  "satellite": {
+    "zoom": 17,
+    "x0": 81640,
+    "x1": 81646,
+    "y0": 60627,
+    "y1": 60633,
+    "latNorth": 13.360226634251994,
+    "latSouth": 13.341520159660128,
+    "lonWest": 44.23095703125,
+    "lonEast": 44.25018310546875,
+    "pixelSize": "2048x2051",
+    "source": "Esri World Imagery (ArcGIS)",
+    "license": "Esri / Maxar / Earthstar Geographics imagery — used as local georeferenced terrain albedo & verification reference",
+    "boundsNote": "Covers full 3,120m OSRM driving route from Al-Ala School to Al-Jeel Al-Jadeed School plus margin."
+  }
+}

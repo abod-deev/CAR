@@ -1,11 +1,91 @@
 import * as THREE from 'three';
+import { sampleDemHeight } from './demData';
+import { REAL_GPS_WAYPOINTS, REAL_ROUTE_DISTANCE_M } from './routeData';
 
-export const ROAD_LENGTH = 1160; // meters total playable corridor (station at 0, school at 1095)
-export const ROAD_WIDTH = 10.6; // two generous Yemeni lanes + slight dusty shoulder
-export const SIDEWALK_WIDTH = 2.6;
+/**
+ * TRUE 1:1 REAL-WORLD SEGMENT Reconstruction (Testing Foundation):
+ *   Start:       مدرسة العلاء – الظهرين – الصلو (OSM node/5392775208: 13.3459732°N, 44.2394084°E, 1,689 m GLO-30)
+ *   Destination: مدرسة الجيل الجديد (User exact GPS: 13.3550315°N, 44.2445297°E, 1,676 m GLO-30)
+ *
+ * Geometry:  OpenStreetMap / OSRM driving route (3,120 m, 69 exact points — ways 398368174 & 398361405).
+ * Elevation: ESA Copernicus DEM GLO-30 (30.08×30.72 m native, verified vs Open-Meteo GLO-90 & ASTER 30m).
+ * Scale:     PLAYABLE_SCALE = 1.0 (1 Three.js unit = 1 real meter).
+ */
+export const PLAYABLE_SCALE = 1.0;
+export const REAL_DISTANCE_METERS = REAL_ROUTE_DISTANCE_M;
+
+// Sample verified Copernicus DEM GLO-30 directly along the real OSRM points (zero artificial mountain raising!)
+function buildControlPoints(): THREE.Vector3[] {
+  const n = REAL_GPS_WAYPOINTS.length;
+  const originDem = sampleDemHeight(REAL_GPS_WAYPOINTS[0].x, REAL_GPS_WAYPOINTS[0].z);
+  let elev = REAL_GPS_WAYPOINTS.map((wp) => sampleDemHeight(wp.x, wp.z) - originDem);
+
+  // Gentle 2-pass smoothing to reduce discrete 30m radar-DSM steps while preserving true ridge/saddle profile
+  for (let pass = 0; pass < 2; pass++) {
+    const next = new Array<number>(n);
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      let wsum = 0;
+      for (let k = -1; k <= 1; k++) {
+        const idx = Math.max(0, Math.min(n - 1, i + k));
+        const w = 2 - Math.abs(k);
+        sum += elev[idx] * w;
+        wsum += w;
+      }
+      next[i] = sum / wsum;
+    }
+    elev = next;
+  }
+
+  // Clamp isolated radar building spikes so drivable slope stays realistic (+/- 12%)
+  const finalY = new Float32Array(n);
+  finalY[0] = 0;
+  for (let i = 1; i < n; i++) {
+    const a = REAL_GPS_WAYPOINTS[i - 1];
+    const b = REAL_GPS_WAYPOINTS[i];
+    const horiz = Math.hypot((b.x - a.x) * PLAYABLE_SCALE, (b.z - a.z) * PLAYABLE_SCALE);
+    const targetY = (elev[i] - elev[0]) * PLAYABLE_SCALE;
+    const maxStep = Math.max(0.45, horiz * 0.12);
+    finalY[i] = finalY[i - 1] + THREE.MathUtils.clamp(targetY - finalY[i - 1], -maxStep, maxStep);
+  }
+
+  return REAL_GPS_WAYPOINTS.map(
+    (wp, i) => new THREE.Vector3(wp.x * PLAYABLE_SCALE, finalY[i], wp.z * PLAYABLE_SCALE),
+  );
+}
+
+const CONTROL_POINTS: THREE.Vector3[] = buildControlPoints();
+
+// Tension 0.28 hugs exact OSM track angles without creating artificial overshoot loops
+export const roadCurve = new THREE.CatmullRomCurve3(CONTROL_POINTS, false, 'catmullrom', 0.28);
+const CURVE_TOTAL = roadCurve.getLength();
+
+export const ROAD_LENGTH = Math.round(CURVE_TOTAL);
+export const ROAD_WIDTH = 5.4; // Real narrow Yemeni terraced village road width
+export const SIDEWALK_WIDTH = 0.0; // No urban sidewalks on rural mountain terraces
 export const HALF_ROAD = ROAD_WIDTH * 0.5;
-export const DESTINATION_S = 1095;
 export const START_S = 14;
+export const DESTINATION_S = Math.max(120, Math.round(CURVE_TOTAL - 26));
+
+export type RoadSurfaceZone = 'highway' | 'mountain_worn' | 'hairpin_patched';
+
+/** Realistic rural village road width matching Esri z17 imagery (~4.8m..5.6m, wider 7.8m near both schools). */
+export function roadWidthAt(s: number): number {
+  const clamped = Math.max(0, Math.min(CURVE_TOTAL, s));
+  if (clamped < 85) return THREE.MathUtils.lerp(7.6, 5.4, clamped / 85);
+  if (clamped > DESTINATION_S - 85) {
+    return THREE.MathUtils.lerp(5.4, 7.6, Math.min(1, (clamped - (DESTINATION_S - 85)) / 85));
+  }
+  const curv = Math.abs(roadCurvatureAt(clamped));
+  return THREE.MathUtils.clamp(5.4 - curv * 10, 4.8, 5.6);
+}
+
+export function roadSurfaceZoneAt(s: number): RoadSurfaceZone {
+  const curv = Math.abs(roadCurvatureAt(s));
+  if (curv > 0.015) return 'hairpin_patched';
+  if (s < 110 || s > DESTINATION_S - 110) return 'highway';
+  return 'mountain_worn';
+}
 
 export interface SpeedBump {
   s: number;
@@ -15,7 +95,7 @@ export interface SpeedBump {
 
 export interface Pothole {
   s: number;
-  offset: number; // lateral offset from road center
+  offset: number;
   radius: number;
   depth: number;
 }
@@ -27,33 +107,13 @@ export interface Intersection {
   nameAr: string;
 }
 
-export const SPEED_BUMPS: SpeedBump[] = [
-  { s: 95, length: 2.8, height: 0.14 },
-  { s: 255, length: 2.6, height: 0.15 },
-  { s: 410, length: 3.0, height: 0.13 },
-  { s: 540, length: 2.8, height: 0.16 },
-  { s: 705, length: 2.6, height: 0.14 },
-  { s: 855, length: 2.8, height: 0.15 },
-  { s: 1015, length: 3.2, height: 0.16 },
-  { s: 1068, length: 2.8, height: 0.14 },
-];
-
-export const POTHOLES: Pothole[] = [
-  { s: 68, offset: 2.1, radius: 0.9, depth: 0.08 },
-  { s: 152, offset: -1.8, radius: 1.0, depth: 0.09 },
-  { s: 215, offset: 2.7, radius: 1.1, depth: 0.07 },
-  { s: 332, offset: -2.5, radius: 0.85, depth: 0.1 },
-  { s: 465, offset: 1.5, radius: 1.05, depth: 0.08 },
-  { s: 618, offset: -1.2, radius: 0.95, depth: 0.09 },
-  { s: 745, offset: 2.3, radius: 1.15, depth: 0.08 },
-  { s: 912, offset: -2.1, radius: 0.9, depth: 0.09 },
-  { s: 972, offset: 1.9, radius: 1.0, depth: 0.07 },
-];
+// No fabricated urban speed bumps or random potholes on this real-data test segment
+export const SPEED_BUMPS: SpeedBump[] = [];
+export const POTHOLES: Pothole[] = [];
 
 export const INTERSECTIONS: Intersection[] = [
-  { s: 280, side: 'both', width: 8.4, nameAr: 'شارع السوق' },
-  { s: 560, side: 'both', width: 9.0, nameAr: 'جولة المسجد' },
-  { s: 820, side: 'right', width: 8.0, nameAr: 'حارة الظهرين' },
+  { s: 0, side: 'both', width: 7.5, nameAr: 'طريق الظهرين الجنوبي' },
+  { s: DESTINATION_S, side: 'both', width: 7.5, nameAr: 'طريق الشمال (الصلو)' },
 ];
 
 export interface RoadSample {
@@ -61,37 +121,19 @@ export interface RoadSample {
   point: THREE.Vector3;
   tangent: THREE.Vector3;
   right: THREE.Vector3;
-  pitch: number; // slope angle in radians
+  pitch: number;
+  bank: number;
+  curvature: number;
 }
 
-// Hand-crafted continuous spline preserving authentic Sana'a neighborhood bends & gentle highland slopes
-// Travels roughly North (-Z) with realistic lateral curves and climbing toward Al-Dhahrain.
-const CONTROL_POINTS: THREE.Vector3[] = [
-  new THREE.Vector3(0, 0, 25),
-  new THREE.Vector3(0, 0, -40),
-  new THREE.Vector3(4, 0.3, -120),
-  new THREE.Vector3(16, 1.4, -210),
-  new THREE.Vector3(24, 2.2, -300),
-  new THREE.Vector3(14, 1.8, -395),
-  new THREE.Vector3(-8, 1.2, -490),
-  new THREE.Vector3(-22, 2.6, -585),
-  new THREE.Vector3(-18, 4.8, -685),
-  new THREE.Vector3(-2, 7.2, -785),
-  new THREE.Vector3(16, 9.6, -880),
-  new THREE.Vector3(22, 11.4, -975),
-  new THREE.Vector3(12, 12.1, -1065),
-  new THREE.Vector3(4, 12.2, -1145),
-  new THREE.Vector3(2, 12.2, -1220),
-];
-
-export const roadCurve = new THREE.CatmullRomCurve3(CONTROL_POINTS, false, 'catmullrom', 0.5);
-const CURVE_TOTAL = roadCurve.getLength();
-
+// High-resolution LUT: ~2.6 m per step across the 3.12 km segment
 const LUT_STEPS = 1200;
 const _lutPoints: THREE.Vector3[] = [];
 const _lutTangents: THREE.Vector3[] = [];
 const _lutRights: THREE.Vector3[] = [];
-const _lutS: number[] = [];
+const _lutCurvatures: Float32Array = new Float32Array(LUT_STEPS + 1);
+const _lutBanks: Float32Array = new Float32Array(LUT_STEPS + 1);
+const _lutS: Float32Array = new Float32Array(LUT_STEPS + 1);
 
 for (let i = 0; i <= LUT_STEPS; i++) {
   const u = i / LUT_STEPS;
@@ -101,7 +143,27 @@ for (let i = 0; i <= LUT_STEPS; i++) {
   _lutPoints.push(pt);
   _lutTangents.push(tan);
   _lutRights.push(right);
-  _lutS.push(u * CURVE_TOTAL);
+  _lutS[i] = u * CURVE_TOTAL;
+}
+
+const segDs = CURVE_TOTAL / LUT_STEPS;
+for (let i = 1; i < LUT_STEPS; i++) {
+  const i0 = Math.max(0, i - 3);
+  const i1 = Math.min(LUT_STEPS, i + 3);
+  const a0 = Math.atan2(-_lutTangents[i0].x, -_lutTangents[i0].z);
+  const a1 = Math.atan2(-_lutTangents[i1].x, -_lutTangents[i1].z);
+  let da = a1 - a0;
+  while (da > Math.PI) da -= Math.PI * 2;
+  while (da < -Math.PI) da += Math.PI * 2;
+  const curv = da / ((i1 - i0) * segDs);
+  _lutCurvatures[i] = curv;
+  // Subtle natural cross-slope on rural switchbacks (clamped to +/- 3.5 deg)
+  _lutBanks[i] = THREE.MathUtils.clamp(curv * 2.1, -0.06, 0.06);
+}
+
+for (let i = 2; i < LUT_STEPS - 2; i++) {
+  _lutBanks[i] =
+    (_lutBanks[i - 2] + _lutBanks[i - 1] * 2 + _lutBanks[i] * 3 + _lutBanks[i + 1] * 2 + _lutBanks[i + 2]) / 9;
 }
 
 const _tmpPt = new THREE.Vector3();
@@ -110,6 +172,33 @@ const _tmpRight = new THREE.Vector3();
 
 export function getCurveLength(): number {
   return CURVE_TOTAL;
+}
+
+export function roadCurvatureAt(s: number): number {
+  const clamped = Math.max(0, Math.min(CURVE_TOTAL, s));
+  const idx = Math.min(LUT_STEPS, Math.round((clamped / CURVE_TOTAL) * LUT_STEPS));
+  return _lutCurvatures[idx];
+}
+
+export function roadBankAt(s: number): number {
+  const clamped = Math.max(0, Math.min(CURVE_TOTAL, s));
+  const idx = Math.min(LUT_STEPS, Math.round((clamped / CURVE_TOTAL) * LUT_STEPS));
+  return _lutBanks[idx];
+}
+
+/** Accurate real GPS coordinate & elevation along the 3.12 km Al-Ala -> Al-Jeel Al-Jadeed segment. */
+export function getRealGpsAtS(s: number): { lat: number; lon: number; elevM: number } {
+  const u = Math.max(0, Math.min(1, s / CURVE_TOTAL));
+  const f = u * (REAL_GPS_WAYPOINTS.length - 1);
+  const i0 = Math.min(REAL_GPS_WAYPOINTS.length - 2, Math.floor(f));
+  const t = f - i0;
+  const a = REAL_GPS_WAYPOINTS[i0];
+  const b = REAL_GPS_WAYPOINTS[i0 + 1];
+  return {
+    lat: a.lat + (b.lat - a.lat) * t,
+    lon: a.lon + (b.lon - a.lon) * t,
+    elevM: Math.round(a.elev + (b.elev - a.elev) * t),
+  };
 }
 
 export function sampleRoad(s: number, out?: RoadSample): RoadSample {
@@ -128,22 +217,28 @@ export function sampleRoad(s: number, out?: RoadSample): RoadSample {
 
   const horiz = Math.sqrt(tan.x * tan.x + tan.z * tan.z);
   const pitch = Math.atan2(tan.y, horiz || 1);
+  const bank = _lutBanks[i0] + (_lutBanks[i0 + 1] - _lutBanks[i0]) * t;
+  const curvature = _lutCurvatures[i0] + (_lutCurvatures[i0 + 1] - _lutCurvatures[i0]) * t;
 
   if (out) {
     out.s = clamped;
     out.pitch = pitch;
+    out.bank = bank;
+    out.curvature = curvature;
     return out;
   }
-  return { s: clamped, point: pt, tangent: tan, right, pitch };
+  return { s: clamped, point: pt, tangent: tan, right, pitch, bank, curvature };
 }
 
 export interface RoadProjection {
   s: number;
-  lateral: number; // positive = right of travel direction, negative = left
+  lateral: number;
   roadY: number;
   tangent: THREE.Vector3;
   right: THREE.Vector3;
   pitch: number;
+  bank: number;
+  curvature: number;
   distSq: number;
 }
 
@@ -153,8 +248,8 @@ export function projectToRoad(x: number, z: number, hintS?: number): RoadProject
 
   if (hintS !== undefined) {
     const centerIdx = Math.round((Math.max(0, Math.min(CURVE_TOTAL, hintS)) / CURVE_TOTAL) * LUT_STEPS);
-    startIdx = Math.max(0, centerIdx - 60);
-    endIdx = Math.min(LUT_STEPS, centerIdx + 60);
+    startIdx = Math.max(0, centerIdx - 90);
+    endIdx = Math.min(LUT_STEPS, centerIdx + 90);
   }
 
   let bestIdx = startIdx;
@@ -171,9 +266,8 @@ export function projectToRoad(x: number, z: number, hintS?: number): RoadProject
     }
   }
 
-  // Fallback global search if hint was too far
-  if (bestDistSq > 900 && hintS !== undefined) {
-    for (let i = 0; i <= LUT_STEPS; i += 2) {
+  if (bestDistSq > 1200 && hintS !== undefined) {
+    for (let i = 0; i <= LUT_STEPS; i += 3) {
       const p = _lutPoints[i];
       const dx = x - p.x;
       const dz = z - p.z;
@@ -185,13 +279,20 @@ export function projectToRoad(x: number, z: number, hintS?: number): RoadProject
     }
   }
 
-  // Sub-segment refinement
   const p0 = _lutPoints[bestIdx];
   const tan0 = _lutTangents[bestIdx];
   const deltaAlong = (x - p0.x) * tan0.x + (z - p0.z) * tan0.z;
   const refinedS = Math.max(0, Math.min(CURVE_TOTAL, _lutS[bestIdx] + deltaAlong));
 
-  const sample: RoadSample = { s: refinedS, point: _tmpPt, tangent: _tmpTan, right: _tmpRight, pitch: 0 };
+  const sample: RoadSample = {
+    s: refinedS,
+    point: _tmpPt,
+    tangent: _tmpTan,
+    right: _tmpRight,
+    pitch: 0,
+    bank: 0,
+    curvature: 0,
+  };
   sampleRoad(refinedS, sample);
 
   const lateral = (x - sample.point.x) * sample.right.x + (z - sample.point.z) * sample.right.z;
@@ -202,43 +303,24 @@ export function projectToRoad(x: number, z: number, hintS?: number): RoadProject
     tangent: sample.tangent.clone(),
     right: sample.right.clone(),
     pitch: sample.pitch,
+    bank: sample.bank,
+    curvature: sample.curvature,
     distSq: bestDistSq,
   };
 }
 
-export function getBumpDelta(s: number): { height: number; onBump: boolean } {
-  for (let i = 0; i < SPEED_BUMPS.length; i++) {
-    const b = SPEED_BUMPS[i];
-    const half = b.length * 0.5;
-    const d = s - b.s;
-    if (Math.abs(d) < half) {
-      const norm = d / half; // -1..1
-      const h = b.height * Math.cos(norm * Math.PI * 0.5) ** 2;
-      return { height: h, onBump: true };
-    }
-  }
+export function getBumpDelta(_s: number): { height: number; onBump: boolean } {
   return { height: 0, onBump: false };
 }
 
-export function getPotholeDelta(s: number, lateral: number): { depth: number; inPothole: boolean } {
-  for (let i = 0; i < POTHOLES.length; i++) {
-    const p = POTHOLES[i];
-    const ds = s - p.s;
-    const dl = lateral - p.offset;
-    const d2 = ds * ds + dl * dl;
-    const r2 = p.radius * p.radius;
-    if (d2 < r2) {
-      const ratio = 1 - Math.sqrt(d2) / p.radius;
-      return { depth: -p.depth * ratio * ratio, inPothole: true };
-    }
-  }
+export function getPotholeDelta(_s: number, _lateral: number): { depth: number; inPothole: boolean } {
   return { depth: 0, inPothole: false };
 }
 
 export function isAtIntersection(s: number, lateral: number): boolean {
   for (let i = 0; i < INTERSECTIONS.length; i++) {
     const inter = INTERSECTIONS[i];
-    if (Math.abs(s - inter.s) < inter.width * 0.55) {
+    if (Math.abs(s - inter.s) < inter.width * 0.65) {
       if (inter.side === 'both') return true;
       if (inter.side === 'right' && lateral > 0) return true;
       if (inter.side === 'left' && lateral < 0) return true;
@@ -247,7 +329,10 @@ export function isAtIntersection(s: number, lateral: number): boolean {
   return false;
 }
 
-// Fast terrain height query for grounding props, buildings, trees, and vehicle wheels
+/**
+ * Unified road + real Copernicus DEM GLO-30 terrain height query.
+ * Road hugs the true terrain elevation tightly (no raised artificial embankments).
+ */
 export function groundHeightAt(x: number, z: number, hintS?: number): {
   y: number;
   surface: 'asphalt' | 'bump' | 'pothole' | 'dust';
@@ -258,53 +343,29 @@ export function groundHeightAt(x: number, z: number, hintS?: number): {
   const proj = projectToRoad(x, z, hintS);
   const absLat = Math.abs(proj.lateral);
   const base = proj.roadY;
+  const halfW = roadWidthAt(proj.s) * 0.5;
+  const bankOffset = Math.sin(proj.bank) * proj.lateral;
 
-  // Wide flat pull-off apron for Start Fuel Station (right side s=0..55)
-  const inStationApron = proj.s >= -5 && proj.s <= 60 && proj.lateral >= -2 && proj.lateral <= 24;
-  // Wide flat entry courtyard in front of School (s=1055..1140)
-  const inSchoolApron = proj.s >= 1055 && proj.s <= 1140 && Math.abs(proj.lateral) <= 26;
-
-  if (absLat <= HALF_ROAD) {
-    // Subtle asphalt road crown + speed bumps + potholes
-    const crown = 0.045 * (1 - (absLat / HALF_ROAD) ** 2);
-    const bump = getBumpDelta(proj.s);
-    const pothole = getPotholeDelta(proj.s, proj.lateral);
-    const surface = bump.onBump ? 'bump' : pothole.inPothole ? 'pothole' : 'asphalt';
+  if (absLat <= halfW) {
+    const crown = 0.03 * (1 - (absLat / halfW) ** 2);
     return {
-      y: base + crown + bump.height + pothole.depth,
-      surface,
+      y: base + crown + bankOffset,
+      surface: 'asphalt',
       roadDist: absLat,
       s: proj.s,
       lateral: proj.lateral,
     };
   }
 
-  if (inStationApron || inSchoolApron || isAtIntersection(proj.s, proj.lateral)) {
-    return { y: base, surface: 'dust', roadDist: absLat, s: proj.s, lateral: proj.lateral };
-  }
-
-  if (absLat <= HALF_ROAD + SIDEWALK_WIDTH) {
-    return { y: base + 0.14, surface: 'dust', roadDist: absLat, s: proj.s, lateral: proj.lateral };
-  }
-
-  // Surrounding Yemen highland terrain gently rising into basalt hills / mountains
-  const d = absLat - (HALF_ROAD + SIDEWALK_WIDTH);
-  const hillStart = Math.max(0, d - 18);
-  const ridgeWave =
-    Math.sin(x * 0.011 + z * 0.008) * 14 +
-    Math.cos(x * 0.006 - z * 0.012) * 20 +
-    Math.sin(z * 0.021) * 6;
-  const eastMountainBoost = x > 60 ? Math.min(85, ((x - 60) / 140) ** 1.45 * 62) : 0; // Jabal Nuqum feel on east
-  const westHillBoost = x < -70 ? Math.min(60, ((-x - 70) / 160) ** 1.4 * 46) : 0;
-  const gentleSlope = Math.min(1.0, hillStart / 95);
-  const terrainRise =
-    gentleSlope * (16 + Math.max(0, ridgeWave)) +
-    eastMountainBoost +
-    westHillBoost +
-    Math.sin(x * 0.04 + z * 0.03) * Math.min(1.2, d * 0.03);
+  // Smooth tight blend from road shoulder straight into real Copernicus DEM GLO-30 surface
+  const demY = sampleDemHeight(x, z);
+  const edgeOffset = absLat - halfW;
+  const blend = THREE.MathUtils.smoothstep(edgeOffset, 0.8, 22);
+  const roadEdgeY = base + Math.sin(proj.bank) * Math.sign(proj.lateral) * halfW;
+  const terrainY = roadEdgeY * (1 - blend) + demY * blend;
 
   return {
-    y: base + Math.max(0, terrainRise),
+    y: terrainY,
     surface: 'dust',
     roadDist: absLat,
     s: proj.s,
@@ -312,13 +373,10 @@ export function groundHeightAt(x: number, z: number, hintS?: number): {
   };
 }
 
-// Compute approximate lateral road barrier boundary so the player stays on the real neighborhood corridor
 export function getCorridorBounds(s: number): { minLat: number; maxLat: number } {
-  if (s < 58) {
-    return { minLat: -HALF_ROAD - 0.8, maxLat: 18.5 }; // Open station pull-in apron
+  const halfW = roadWidthAt(s) * 0.5;
+  if (s < 55 || s > DESTINATION_S - 45) {
+    return { minLat: -halfW - 4.0, maxLat: halfW + 4.0 };
   }
-  if (s > 1058 && s < 1132) {
-    return { minLat: -16.5, maxLat: 16.5 }; // Open school arrival square
-  }
-  return { minLat: -HALF_ROAD - 1.9, maxLat: HALF_ROAD + 1.9 };
+  return { minLat: -halfW - 1.4, maxLat: halfW + 1.4 };
 }

@@ -5,21 +5,39 @@ import { createStreetActors } from './actors';
 import { VehicleAudio } from './audio';
 import { DustSystem } from './dust';
 import { buildSanaaEnvironment } from './environment';
+import { loadLocalPbrAssets, type PbrAssetLibrary } from './pbrAssets';
 import { buildLandCruiser1985 } from './landCruiser';
-import { attachExternalGlbToRig, DEFAULT_FJ60_GLB_URL, tryLoadExternalFj60Glb } from './vehicleLoader';
-import { createInitialVehicleState, stepVehiclePhysics, type VehiclePhysicsState } from './physics';
-import { DESTINATION_S, START_S } from './road';
+import { attachExternalGlbToRig, tryLoadExternalFj60Glb } from './vehicleLoader';
+import {
+  canShiftSelectorTo,
+  createInitialVehicleState,
+  stepVehiclePhysics,
+  type VehiclePhysicsState,
+} from './physics';
+import {
+  DESTINATION_S,
+  getRealGpsAtS,
+  groundHeightAt,
+  roadBankAt,
+  roadCurvatureAt,
+  roadSurfaceZoneAt,
+  START_S,
+} from './road';
 import { createTextureLibrary } from './textures';
+import { DEFAULT_VEHICLE_ID, getVehicleEntry } from './vehicles';
+import { createAtmosphereSystem, type AtmosphereSystem } from './atmosphere';
+import { createPostProcessingPipeline, type PostProcessingPipeline } from './postProcessing';
 import {
   ROUTE_LANDMARKS,
   type CameraMode,
+  type ColorGradePreset,
   type GamePhase,
+  type GearSelector,
   type HeadlightMode,
   type HudSnapshot,
   type IndicatorMode,
   type SimulationControls,
   type TimePreset,
-  type TransmissionMode,
 } from './types';
 
 function detectSoftwareGl(): boolean {
@@ -43,12 +61,10 @@ const _camLookCurrent = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _localPos = new THREE.Vector3();
-const _tmpSkyTop = new THREE.Color();
-const _tmpSkyHorizon = new THREE.Color();
-const _tmpSunCol = new THREE.Color();
-const _tmpFogCol = new THREE.Color();
-const _tmpHemiSky = new THREE.Color();
-const _tmpHemiGnd = new THREE.Color();
+const _prevCamFwd = new THREE.Vector3(0, 0, -1);
+const _currCamFwd = new THREE.Vector3(0, 0, -1);
+const _camWorldPos = new THREE.Vector3();
+const _vehPos = new THREE.Vector3();
 
 export class YemenDrivingEngine {
   private container: HTMLElement;
@@ -62,6 +78,7 @@ export class YemenDrivingEngine {
   private isSoftwareGl: boolean;
 
   private textures: ReturnType<typeof createTextureLibrary>;
+  private pbrAssets: PbrAssetLibrary;
   private env: ReturnType<typeof buildSanaaEnvironment>;
   private car: ReturnType<typeof buildLandCruiser1985>;
   private actors: ReturnType<typeof createStreetActors>;
@@ -70,10 +87,11 @@ export class YemenDrivingEngine {
 
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
-  private skyMat: THREE.ShaderMaterial;
-  private sunDisc: THREE.Mesh;
-  private stars: THREE.Points;
+  private atmosphere: AtmosphereSystem;
+  private postFx: PostProcessingPipeline;
   private fog: THREE.FogExp2;
+  private lastSunsetFactor = 0.2;
+  private lastNightFactor = 0;
 
   private vehicle: VehiclePhysicsState;
   private input: SimulationControls = {
@@ -83,6 +101,9 @@ export class YemenDrivingEngine {
     right: false,
     handbrake: false,
     clutch: false,
+    steerAxis: null,
+    cruiseEnabled: false,
+    cruiseTargetMs: 40 / 3.6,
   };
   private honking = false;
 
@@ -100,6 +121,17 @@ export class YemenDrivingEngine {
   private cinAngle = 0.65;
   private flagBaseVerts: Float32Array;
   private arrivalPlayed = false;
+
+  private activeVehicleId = DEFAULT_VEHICLE_ID;
+  private vehicleNoticeAr = '';
+  private vehicleSwitchSeq = 0;
+  private spawnS = START_S;
+
+  // Smooth transition state when auto-returning from inspection/free camera on throttle
+  private camReturnActive = false;
+  private camReturnT = 0;
+  private camReturnStartPos = new THREE.Vector3();
+  private camReturnStartLook = new THREE.Vector3();
 
   private frameId = 0;
   private lastTime = 0;
@@ -124,7 +156,7 @@ export class YemenDrivingEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.90;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -135,7 +167,7 @@ export class YemenDrivingEngine {
     this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
 
     this.scene = new THREE.Scene();
-    this.fog = new THREE.FogExp2(0xd9c2a3, 0.0028);
+    this.fog = new THREE.FogExp2(0xc4b7a2, 0.00050);
     this.scene.fog = this.fog;
 
     // Mandatory studio environment reflection (RoomEnvironment)
@@ -143,77 +175,25 @@ export class YemenDrivingEngine {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.12, 980);
+    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.14, 3600);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = !this.isSoftwareGl;
-    this.controls.dampingFactor = 0.06;
-    this.controls.minDistance = 2.6;
-    this.controls.maxDistance = 32;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.controls.dampingFactor = 0.07;
+    this.controls.enablePan = false;
+    this.controls.minDistance = 3.2;
+    this.controls.maxDistance = 16;
+    this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.enabled = false;
 
-    // Dynamic Gradient Sky Dome
-    this.skyMat = new THREE.ShaderMaterial({
-      uniforms: {
-        topColor: { value: new THREE.Color('#3b6ea5') },
-        horizonColor: { value: new THREE.Color('#ead4b7') },
-      },
-      vertexShader: `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 topColor;
-        uniform vec3 horizonColor;
-        varying vec3 vWorldPos;
-        void main() {
-          float h = clamp(normalize(vWorldPos).y, 0.0, 1.0);
-          float factor = pow(h, 0.55);
-          gl_FragColor = vec4(mix(horizonColor, topColor, factor), 1.0);
-        }
-      `,
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-    });
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(720, 24, 16), this.skyMat);
-    this.scene.add(skyDome);
+    // Physically inspired Rayleigh + Mie Atmospheric Scattering & Raymarched Volumetric Clouds
+    this.atmosphere = createAtmosphereSystem(this.isSoftwareGl);
+    this.scene.add(this.atmosphere.group);
 
-    // Sun glowing disc
-    this.sunDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(22, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfff0c8, fog: false }),
-    );
-    this.scene.add(this.sunDisc);
-
-    // Night stars
-    const starCount = 450;
-    const starPos = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(0.15 + Math.random() * 0.85);
-      const r = 640;
-      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      starPos[i * 3 + 1] = r * Math.cos(phi);
-      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    this.stars = new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({ color: 0xf4f0e6, size: 2.1, transparent: true, opacity: 0, fog: false }),
-    );
-    this.scene.add(this.stars);
-
-    // Balanced outdoor rig (warm key sun + cool/warm highland hemisphere fill)
-    this.hemiLight = new THREE.HemisphereLight(0xaad0ee, 0x9b744d, 0.85);
+    // Grounded natural outdoor rig (restrained key sun + calm sky/earth hemisphere fill)
+    this.hemiLight = new THREE.HemisphereLight(0x8fb4d8, 0x5e4c3a, 0.46);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffe7c2, 2.2);
+    this.sunLight = new THREE.DirectionalLight(0xf4e6ce, 1.62);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 1;
@@ -228,40 +208,55 @@ export class YemenDrivingEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Build textures, world, hero Land Cruiser 1985, traffic & dust
+    // Build textures, local CC0 PBR assets, world, hero Land Cruiser, traffic & dust
     this.textures = createTextureLibrary(this.renderer);
-    this.env = buildSanaaEnvironment(this.textures, this.isSoftwareGl);
+    this.pbrAssets = loadLocalPbrAssets(this.renderer);
+    this.env = buildSanaaEnvironment(this.textures, this.pbrAssets, this.isSoftwareGl);
     this.scene.add(this.env.group);
 
     this.flagBaseVerts = new Float32Array((this.env.flagMesh.geometry.attributes.position as THREE.BufferAttribute).array);
 
     this.car = buildLandCruiser1985(this.textures, this.isSoftwareGl);
+    // Keep roof rack & luggage hidden by default unless the default vehicle supports it
+    const initRack = this.car.bodyGroup.getObjectByName('FJ60_RoofRackAndLuggage');
+    if (initRack && !getVehicleEntry(DEFAULT_VEHICLE_ID).hasRoofRack) {
+      initRack.visible = false;
+    }
     this.scene.add(this.car.root);
 
-    // Optional drop-in licensed GLB asset hook (/public/models/fj60_1985.glb)
-    void tryLoadExternalFj60Glb(
-      DEFAULT_FJ60_GLB_URL,
-      this.renderer.capabilities.getMaxAnisotropy(),
-    ).then((loaded) => {
-      if (loaded && !this.disposed) {
-        attachExternalGlbToRig(this.car, loaded);
-      }
-    });
+    // Load default bundled Land Cruiser 300 2022 GLB on startup
+    void this.selectVehicle(DEFAULT_VEHICLE_ID);
 
-    this.actors = createStreetActors(this.textures);
+    this.actors = createStreetActors(this.textures, this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(this.actors.group);
 
     this.dust = new DustSystem(this.textures.dustMap, 96);
     this.scene.add(this.dust.group);
 
-    this.vehicle = createInitialVehicleState(START_S);
+    this.vehicle = createInitialVehicleState(this.spawnS);
     this.syncVehicleTransform();
     this.applyTimeOfDay(0);
 
-    // Set crisp initial title shot framing the Land Cruiser + roof luggage at محطة الشيخ صادق المشجاب
-    this.camera.position.set(this.vehicle.x - 5.2, this.vehicle.y + 2.45, this.vehicle.z + 5.8);
-    _camLookCurrent.set(this.vehicle.x + 1.2, this.vehicle.y + 1.35, this.vehicle.z - 2.4);
+    // Initial heroic front-3/4 showcase camera framing the parked Land Cruiser 2022
+    const initAngle = this.vehicle.yaw + Math.PI + 0.68;
+    this.camera.position.set(
+      this.vehicle.x + Math.sin(initAngle) * 6.8,
+      this.vehicle.y + 2.35,
+      this.vehicle.z + Math.cos(initAngle) * 6.8,
+    );
+    _camLookCurrent.set(this.vehicle.x, this.vehicle.y + 1.15, this.vehicle.z);
     this.camera.lookAt(_camLookCurrent);
+    this.camera.getWorldDirection(_prevCamFwd);
+
+    // HDR Post-Processing (Bloom + Speed/Turn Motion Blur + ACES Filmic Color Grading)
+    this.postFx = createPostProcessingPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      w,
+      h,
+      this.isSoftwareGl,
+    );
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -292,6 +287,7 @@ export class YemenDrivingEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.postFx.resize(w, h, this.renderer.getPixelRatio());
   };
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -314,10 +310,15 @@ export class YemenDrivingEngine {
       case 'KeyW':
       case 'ArrowUp':
         this.input.throttle = true;
+        this.autoReturnFromInspection();
         break;
       case 'KeyS':
       case 'ArrowDown':
         this.input.brake = true;
+        if (this.input.cruiseEnabled) {
+          this.input.cruiseEnabled = false;
+          this.pushHudSnapshot();
+        }
         break;
       case 'KeyA':
       case 'ArrowLeft':
@@ -329,18 +330,13 @@ export class YemenDrivingEngine {
         break;
       case 'Space':
         this.input.handbrake = true;
+        if (this.input.cruiseEnabled) {
+          this.input.cruiseEnabled = false;
+          this.pushHudSnapshot();
+        }
         break;
-      case 'KeyK':
-        this.input.clutch = true;
-        break;
-      case 'KeyX':
-      case 'ShiftLeft':
-      case 'ShiftRight':
-        this.shiftGear(1);
-        break;
-      case 'KeyZ':
-      case 'ControlLeft':
-        this.shiftGear(-1);
+      case 'KeyC':
+        this.toggleCruiseControl();
         break;
       case 'KeyQ':
         this.toggleIndicator('left');
@@ -376,6 +372,9 @@ export class YemenDrivingEngine {
         this.setCameraMode('cinematic');
         break;
       case 'Digit5':
+        this.setCameraMode('inspection');
+        break;
+      case 'Digit6':
         this.setCameraMode('free');
         break;
       case 'KeyR':
@@ -424,56 +423,238 @@ export class YemenDrivingEngine {
       this.vehicle.engineOn = true;
       this.vehicle.stalled = false;
     }
+    if (this.vehicle.gearSelector === 'P') {
+      this.vehicle.gearSelector = 'D';
+      this.vehicle.gear = 1;
+      this.audio.playGearShift();
+    }
     this.audio.playStarter();
     this.phase = 'driving';
+    this.pushHudSnapshot();
+  }
+
+  public setStartLocation(s: number, startDrivingNow = false): void {
+    const clamped = THREE.MathUtils.clamp(s, START_S, DESTINATION_S);
+    this.spawnS = clamped;
+    this.vehicle = createInitialVehicleState(clamped);
+    this.input.cruiseEnabled = false;
+    this.input.steerAxis = null;
+    this.input.throttle = false;
+    this.input.brake = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.elapsedSeconds = 0;
+    this.arrivalPlayed = false;
+    this.camReturnActive = false;
+
+    const shouldDrive = startDrivingNow || this.phase === 'driving' || this.phase === 'arrived';
+    if (shouldDrive) {
+      this.audio.unlock();
+      this.vehicle.gearSelector = 'D';
+      this.vehicle.gear = 1;
+      this.phase = 'driving';
+      this.setCameraMode('third_person');
+      const fX = -Math.sin(this.vehicle.yaw);
+      const fZ = -Math.cos(this.vehicle.yaw);
+      const camX = this.vehicle.x - fX * 7.4;
+      const camZ = this.vehicle.z - fZ * 7.4;
+      const minG = groundHeightAt(camX, camZ, this.vehicle.s).y + 0.65;
+      this.camera.position.set(camX, Math.max(minG, this.vehicle.y + 3.15), camZ);
+      _camLookCurrent.set(this.vehicle.x + fX * 7.0, this.vehicle.y + 1.55, this.vehicle.z + fZ * 7.0);
+      this.camera.lookAt(_camLookCurrent);
+      this.audio.playStarter();
+    } else {
+      const showcaseAngle = this.vehicle.yaw + Math.PI + 0.68;
+      const cx = this.vehicle.x + Math.sin(showcaseAngle) * 6.8;
+      const cz = this.vehicle.z + Math.cos(showcaseAngle) * 6.8;
+      const minG = groundHeightAt(cx, cz, this.vehicle.s).y + 0.7;
+      this.camera.position.set(cx, Math.max(minG, this.vehicle.y + 2.35), cz);
+      _camLookCurrent.set(this.vehicle.x, this.vehicle.y + 1.15, this.vehicle.z);
+      this.camera.lookAt(_camLookCurrent);
+    }
+
+    this.syncVehicleTransform();
     this.pushHudSnapshot();
   }
 
   public resetToStart(): void {
-    this.vehicle = createInitialVehicleState(START_S);
-    this.elapsedSeconds = 0;
-    this.arrivalPlayed = false;
-    this.phase = 'driving';
-    this.syncVehicleTransform();
-    this.audio.playStarter();
-    this.pushHudSnapshot();
+    this.setStartLocation(this.spawnS, true);
+  }
+
+  public async selectVehicle(vehicleId: string): Promise<void> {
+    const seq = ++this.vehicleSwitchSeq;
+    const entry = getVehicleEntry(vehicleId);
+    if (entry.availability === 'restricted') {
+      this.vehicleNoticeAr = `${entry.shortNameAr}: غير متاح للتنزيل (ترخيص ${entry.license})`;
+      this.pushHudSnapshot();
+      return;
+    }
+
+    const loaded = await tryLoadExternalFj60Glb(
+      entry.glbUrl,
+      this.renderer.capabilities.getMaxAnisotropy(),
+      entry.targetLengthM,
+    );
+    if (this.disposed || seq !== this.vehicleSwitchSeq) {
+      if (loaded) {
+        loaded.scene.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) {
+            (o as THREE.Mesh).geometry.dispose();
+          }
+        });
+      }
+      return;
+    }
+
+    if (loaded) {
+      this.activeVehicleId = entry.id;
+      this.vehicleNoticeAr = '';
+      const isFj60 = entry.id === 'fj60_1985';
+      attachExternalGlbToRig(this.car, loaded, {
+        showRoofRack: isFj60 && entry.hasRoofRack,
+        isFj60,
+      });
+      this.pushHudSnapshot();
+    } else if (entry.id !== DEFAULT_VEHICLE_ID) {
+      this.vehicleNoticeAr = `ملف ${entry.glbUrl} غير مضاف بعد — تم الإبقاء على FJ60 1985.`;
+      this.pushHudSnapshot();
+    }
   }
 
   public setTouchControl(key: keyof SimulationControls, active: boolean): void {
     this.audio.unlock();
+    if (key === 'steerAxis' || key === 'cruiseTargetMs' || key === 'cruiseEnabled') return;
     this.input[key] = active;
+    if (key === 'throttle' && active) {
+      this.autoReturnFromInspection();
+    }
+    if ((key === 'brake' || key === 'handbrake') && active && this.input.cruiseEnabled) {
+      this.input.cruiseEnabled = false;
+      this.pushHudSnapshot();
+    }
+  }
+
+  public setSteerAxis(axis: number | null): void {
+    this.input.steerAxis = axis === null ? null : THREE.MathUtils.clamp(axis, -1, 1);
+  }
+
+  public toggleCruiseControl(): void {
+    this.audio.unlock();
+    if (this.phase !== 'driving') return;
+    if (this.input.cruiseEnabled) {
+      this.input.cruiseEnabled = false;
+      this.pushHudSnapshot();
+      return;
+    }
+    if (!this.vehicle.engineOn) {
+      this.vehicle.engineOn = true;
+      this.vehicle.stalled = false;
+      this.audio.playStarter();
+    }
+    if (this.vehicle.gearSelector !== 'D') {
+      if (canShiftSelectorTo(this.vehicle.speed, 'D')) {
+        this.vehicle.gearSelector = 'D';
+        this.vehicle.gear = Math.max(1, this.vehicle.gear);
+        this.audio.playGearShift();
+      } else {
+        return;
+      }
+    }
+    const currentMs = Math.abs(this.vehicle.speed);
+    this.input.cruiseTargetMs =
+      currentMs >= 4.2 ? THREE.MathUtils.clamp(currentMs, 20 / 3.6, 110 / 3.6) : 40 / 3.6;
+    this.input.cruiseEnabled = true;
+    this.autoReturnFromInspection();
+    this.pushHudSnapshot();
+  }
+
+  public adjustCruiseSpeed(deltaKmh: number): void {
+    const curKmh = Math.round((this.input.cruiseTargetMs ?? 40 / 3.6) * 3.6);
+    const nextKmh = THREE.MathUtils.clamp(curKmh + deltaKmh, 20, 110);
+    this.input.cruiseTargetMs = nextKmh / 3.6;
+    this.pushHudSnapshot();
+  }
+
+  private autoReturnFromInspection(): void {
+    if (this.phase !== 'driving') return;
+    if (this.cameraMode !== 'inspection' && this.cameraMode !== 'free') return;
+    this.camReturnStartPos.copy(this.camera.position);
+    this.camReturnStartLook.copy(this.controls.target);
+    this.camReturnT = 0;
+    this.camReturnActive = true;
+    this.cameraMode = 'third_person';
+    this.controls.enabled = false;
+    this.pushHudSnapshot();
   }
 
   public setCameraMode(mode: CameraMode): void {
+    const prevMode = this.cameraMode;
     this.cameraMode = mode;
-    this.controls.enabled = mode === 'free';
-    if (mode === 'free') {
+    const isOrbit = mode === 'inspection' || mode === 'free';
+    this.controls.enabled = isOrbit;
+
+    if (mode === 'inspection') {
+      this.camReturnActive = false;
+      this.controls.minDistance = 3.2;
+      this.controls.maxDistance = 16;
+      this.controls.maxPolarAngle = Math.PI * 0.495;
+      this.controls.target.set(this.vehicle.x, this.vehicle.y + 1.25, this.vehicle.z);
+      // Place camera cleanly at a heroic front-quarter view outside the vehicle body if not already orbiting
+      if (prevMode !== 'inspection' && prevMode !== 'free') {
+        const angle = this.vehicle.yaw + Math.PI + 0.68;
+        const dist = 6.2;
+        const cx = this.vehicle.x + Math.sin(angle) * dist;
+        const cz = this.vehicle.z + Math.cos(angle) * dist;
+        const minGnd = groundHeightAt(cx, cz, this.vehicle.s).y + 0.65;
+        this.camera.position.set(cx, Math.max(minGnd, this.vehicle.y + 2.35), cz);
+      }
+      this.controls.update();
+    } else if (mode === 'free') {
+      this.camReturnActive = false;
+      this.controls.minDistance = 3.0;
+      this.controls.maxDistance = 32;
+      this.controls.maxPolarAngle = Math.PI * 0.495;
       this.controls.target.set(this.vehicle.x, this.vehicle.y + 1.35, this.vehicle.z);
+      this.controls.update();
+    } else if (prevMode === 'inspection' || prevMode === 'free') {
+      // Smooth transition back to driving camera whenever leaving orbit modes
+      this.camReturnStartPos.copy(this.camera.position);
+      this.camReturnStartLook.copy(this.controls.target);
+      this.camReturnT = 0;
+      this.camReturnActive = true;
+    } else {
+      this.camReturnActive = false;
     }
     this.pushHudSnapshot();
   }
 
   public cycleCamera(): void {
-    const order: CameraMode[] = ['third_person', 'first_person', 'dashboard', 'cinematic', 'free'];
+    const order: CameraMode[] = ['third_person', 'first_person', 'dashboard', 'cinematic', 'inspection', 'free'];
     const next = order[(order.indexOf(this.cameraMode) + 1) % order.length];
     this.setCameraMode(next);
   }
 
-  public setTransmissionMode(mode: TransmissionMode): void {
-    this.vehicle.transmissionMode = mode;
+  public setGearSelector(selector: GearSelector): void {
+    this.audio.unlock();
+    if (this.vehicle.gearSelector === selector) return;
+    // Enforce safety interlock preventing hazardous P/R lockups at driving speeds
+    if (!canShiftSelectorTo(this.vehicle.speed, selector)) {
+      return;
+    }
+    this.vehicle.gearSelector = selector;
+    this.vehicle.transmissionMode = 'auto';
+    if (selector !== 'D' && this.input.cruiseEnabled) {
+      this.input.cruiseEnabled = false;
+    }
+    if (selector === 'P' || selector === 'N') {
+      this.vehicle.gear = 0;
+    } else if (selector === 'R') {
+      this.vehicle.gear = -1;
+    } else {
+      this.vehicle.gear = Math.max(1, this.vehicle.gear);
+    }
+    this.audio.playGearShift();
     this.pushHudSnapshot();
-  }
-
-  public shiftGear(delta: 1 | -1): void {
-    if (this.vehicle.transmissionMode === 'auto') {
-      this.vehicle.transmissionMode = 'manual';
-    }
-    const next = Math.max(-1, Math.min(4, this.vehicle.gear + delta));
-    if (next !== this.vehicle.gear) {
-      this.vehicle.gear = next;
-      this.audio.playGearShift();
-      this.pushHudSnapshot();
-    }
   }
 
   public toggleEngine(): void {
@@ -482,6 +663,8 @@ export class YemenDrivingEngine {
     if (this.vehicle.engineOn) {
       this.vehicle.stalled = false;
       this.audio.playStarter();
+    } else {
+      this.input.cruiseEnabled = false;
     }
     this.pushHudSnapshot();
   }
@@ -532,82 +715,56 @@ export class YemenDrivingEngine {
     this.pushHudSnapshot();
   }
 
-  // --- Dynamic Sana'a 24h Sky & Lighting ---
-  private applyTimeOfDay(dt: number): number {
+  public setMotionBlurEnabled(enabled: boolean): void {
+    this.postFx.setMotionBlurEnabled(enabled);
+    this.pushHudSnapshot();
+  }
+
+  public setCloudsEnabled(enabled: boolean): void {
+    this.atmosphere.setCloudsEnabled(enabled);
+    this.pushHudSnapshot();
+  }
+
+  public setColorGrade(preset: ColorGradePreset): void {
+    this.postFx.setGradePreset(preset);
+    this.pushHudSnapshot();
+  }
+
+  // --- Dynamic Sana'a 24h Atmospheric Scattering, Volumetric Clouds & Lighting ---
+  private applyTimeOfDay(dt: number, elapsedSec = performance.now() / 1000): number {
     if (this.autoCycleTime && this.phase === 'driving') {
       this.timeOfDay = (this.timeOfDay + dt * 0.25) % 24;
     }
 
-    const h = this.timeOfDay;
-    // Sun elevation angle (-1 midnight .. +1 noon)
-    const sunAngle = ((h - 6) / 12) * Math.PI;
-    const sunElev = Math.sin(sunAngle); // positive during day 06..18
-    const nightFactor = THREE.MathUtils.clamp((0.12 - sunElev) / 0.35, 0, 1);
+    _camWorldPos.copy(this.camera.position);
+    _vehPos.set(this.vehicle.x, this.vehicle.y, this.vehicle.z);
+    const atmo = this.atmosphere.update(this.timeOfDay, elapsedSec, _camWorldPos, _vehPos);
+    this.lastNightFactor = atmo.nightFactor;
+    this.lastSunsetFactor = atmo.sunsetFactor;
 
-    // Keyframe sky/light colors across Sana'a day
-    if (h >= 5 && h < 9.5) {
-      const t = (h - 5) / 4.5;
-      _tmpSkyTop.set('#2c3e6b').lerp(new THREE.Color('#3b78b5'), t);
-      _tmpSkyHorizon.set('#d98b5f').lerp(new THREE.Color('#ebd5b7'), t);
-      _tmpSunCol.set('#ffae6b').lerp(new THREE.Color('#fff0d1'), t);
-      _tmpFogCol.set('#c48966').lerp(new THREE.Color('#dfc8a9'), t);
-    } else if (h >= 9.5 && h < 16.0) {
-      _tmpSkyTop.set('#2d6da8');
-      _tmpSkyHorizon.set('#dfd2be');
-      _tmpSunCol.set('#fff5e0');
-      _tmpFogCol.set('#d9cab2');
-    } else if (h >= 16.0 && h < 19.5) {
-      const t = (h - 16.0) / 3.5;
-      _tmpSkyTop.set('#2d6da8').lerp(new THREE.Color('#191f3a'), t);
-      _tmpSkyHorizon.set('#dfd2be').lerp(new THREE.Color('#c85f32'), Math.min(1, t * 1.4)).lerp(new THREE.Color('#282436'), Math.max(0, (t - 0.55) / 0.45));
-      _tmpSunCol.set('#fff0d1').lerp(new THREE.Color('#ff7a38'), t);
-      _tmpFogCol.set('#d9cab2').lerp(new THREE.Color('#8f593b'), Math.min(1, t * 1.2)).lerp(new THREE.Color('#1e1d28'), Math.max(0, (t - 0.6) / 0.4));
-    } else {
-      _tmpSkyTop.set('#0e1326');
-      _tmpSkyHorizon.set('#1f2230');
-      _tmpSunCol.set('#7a8fb8');
-      _tmpFogCol.set('#191a24');
-    }
-
-    this.skyMat.uniforms.topColor.value.copy(_tmpSkyTop);
-    this.skyMat.uniforms.horizonColor.value.copy(_tmpSkyHorizon);
-    this.fog.color.copy(_tmpFogCol);
-    this.fog.density = THREE.MathUtils.lerp(0.0021, 0.0038, nightFactor);
+    this.fog.color.copy(atmo.fogColor);
+    this.fog.density = atmo.fogDensity;
 
     // Sun/Moon directional light follows player smoothly so shadows remain razor-sharp everywhere
-    const sunRadius = 92;
-    const sunOffsetX = Math.cos(sunAngle) * sunRadius;
-    const sunOffsetY = Math.max(20, Math.abs(sunElev) * sunRadius + 16);
-    const sunOffsetZ = 38;
+    const sunRadius = 96;
     this.sunLight.position.set(
-      this.vehicle.x + sunOffsetX,
-      this.vehicle.y + sunOffsetY,
-      this.vehicle.z + sunOffsetZ,
+      this.vehicle.x + atmo.sunDirection.x * sunRadius,
+      this.vehicle.y + Math.max(20, Math.abs(atmo.sunDirection.y) * sunRadius + 14),
+      this.vehicle.z + atmo.sunDirection.z * sunRadius,
     );
     this.sunLight.target.position.set(this.vehicle.x, this.vehicle.y, this.vehicle.z);
-    this.sunLight.color.copy(_tmpSunCol);
-    this.sunLight.intensity = THREE.MathUtils.lerp(2.4, 0.42, nightFactor);
+    this.sunLight.color.copy(atmo.sunColor);
+    this.sunLight.intensity = atmo.sunIntensity;
 
-    _tmpHemiSky.set(nightFactor > 0.6 ? '#2d3b5c' : '#a8d0f0');
-    _tmpHemiGnd.set(nightFactor > 0.6 ? '#1d1916' : '#96714d');
-    this.hemiLight.color.copy(_tmpHemiSky);
-    this.hemiLight.groundColor.copy(_tmpHemiGnd);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.95, 0.28, nightFactor);
+    this.hemiLight.color.copy(atmo.hemiSky);
+    this.hemiLight.groundColor.copy(atmo.hemiGround);
+    this.hemiLight.intensity = atmo.hemiIntensity;
 
-    // Position sun disc in sky dome
-    this.sunDisc.position.set(
-      this.vehicle.x + Math.cos(sunAngle) * 520,
-      this.vehicle.y + sunElev * 420,
-      this.vehicle.z - 220,
-    );
-    this.sunDisc.lookAt(this.camera.position);
-    this.sunDisc.visible = sunElev > -0.05;
+    // Keep PBR studio environment reflection subdued so tarmac & mountains stay rich and never wash out
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.34, 0.14, atmo.nightFactor);
 
-    (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, (nightFactor - 0.35) / 0.65);
-    this.stars.position.set(this.vehicle.x, 0, this.vehicle.z);
-
-    this.env.setNightFactor(nightFactor);
-    return nightFactor;
+    this.env.setNightFactor(atmo.nightFactor);
+    return atmo.nightFactor;
   }
 
   private syncVehicleTransform(): void {
@@ -622,9 +779,9 @@ export class YemenDrivingEngine {
     this.car.bodyGroup.rotation.z = v.roll;
     this.car.bodyGroup.position.y = v.heave;
 
-    // Secondary luggage sway over bumps & corners
-    this.car.luggageGroup.rotation.x = v.luggagePitch;
-    this.car.luggageGroup.rotation.z = v.luggageRoll;
+    // Secondary luggage sway over bumps & corners (clamped for tightly strapped cargo)
+    this.car.luggageGroup.rotation.x = THREE.MathUtils.clamp(v.luggagePitch * 0.22, -0.022, 0.022);
+    this.car.luggageGroup.rotation.z = THREE.MathUtils.clamp(v.luggageRoll * 0.22, -0.024, 0.024);
 
     // Four wheels compress vertically & rotate accurately
     for (let i = 0; i < 4; i++) {
@@ -646,32 +803,50 @@ export class YemenDrivingEngine {
     _right.set(Math.cos(v.yaw), 0, -Math.sin(v.yaw));
 
     if (this.phase === 'title') {
-      // Majestic slow showcase orbit around the parked Land Cruiser at محطة الشيخ صادق المشجاب
-      this.cinAngle += dt * 0.22;
-      _camDesiredPos.set(
-        v.x + Math.sin(this.cinAngle) * 7.2,
-        v.y + 2.55,
-        v.z + Math.cos(this.cinAngle) * 7.2,
-      );
-      _camDesiredLook.set(v.x + 1.2, v.y + 1.4, v.z - 1.5);
+      // Heroic front-quarter showcase orbit centered cleanly on the selected Land Cruiser
+      this.cinAngle += dt * 0.20;
+      const orbitAngle = v.yaw + Math.PI + this.cinAngle;
+      const cx = v.x + Math.sin(orbitAngle) * 6.8;
+      const cz = v.z + Math.cos(orbitAngle) * 6.8;
+      const minG = groundHeightAt(cx, cz, v.s).y + 0.72;
+      _camDesiredPos.set(cx, Math.max(minG, v.y + 2.35), cz);
+      _camDesiredLook.set(v.x, v.y + 1.15, v.z);
       this.camera.position.lerp(_camDesiredPos, 1 - Math.exp(-3.5 * dt));
       _camLookCurrent.lerp(_camDesiredLook, 1 - Math.exp(-4.0 * dt));
       this.camera.lookAt(_camLookCurrent);
       return;
     }
 
-    if (this.cameraMode === 'free') {
+    if (this.cameraMode === 'inspection' || this.cameraMode === 'free') {
+      const targetY = this.cameraMode === 'inspection' ? v.y + 1.25 : v.y + 1.35;
       this.controls.target.lerp(
-        _camDesiredLook.set(v.x, v.y + 1.35, v.z),
-        1 - Math.exp(-6 * dt),
+        _camDesiredLook.set(v.x, targetY, v.z),
+        1 - Math.exp(-8 * dt),
       );
       this.controls.update();
+
+      // Strictly keep orbit camera outside the vehicle body AND above the real terrain/road surface
+      const dx = this.camera.position.x - v.x;
+      const dy = this.camera.position.y - targetY;
+      const dz = this.camera.position.z - v.z;
+      const dist = Math.hypot(dx, dy, dz);
+      const minHullDist = this.cameraMode === 'inspection' ? 3.2 : 3.0;
+      if (dist < minHullDist && dist > 0.001) {
+        const s = minHullDist / dist;
+        this.camera.position.set(v.x + dx * s, targetY + dy * s, v.z + dz * s);
+      }
+
+      const camGroundY = groundHeightAt(this.camera.position.x, this.camera.position.z, v.s).y;
+      const minCamY = camGroundY + 0.55;
+      if (this.camera.position.y < minCamY) {
+        this.camera.position.y = minCamY;
+      }
       return;
     }
 
     if (this.cameraMode === 'first_person') {
-      // Driver seat left side (LHD) looking past hood & A-pillars
-      _localPos.set(-0.42, 1.57, 0.14).applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
+      // Driver seat left side (LHD) looking past hood & A-pillars (adapts to procedural or GLB cabin)
+      _localPos.copy(this.car.driverEyeLocal).applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
       _camDesiredPos.set(v.x + _localPos.x, v.y + _localPos.y + v.pitch * 0.15, v.z + _localPos.z);
       _camDesiredLook.set(
         _camDesiredPos.x + _fwd.x * 24 + _right.x * (-v.steerAngle * 3.8),
@@ -684,8 +859,8 @@ export class YemenDrivingEngine {
     }
 
     if (this.cameraMode === 'dashboard') {
-      // Classic cockpit view showcasing steering wheel, live gauges & road ahead
-      _localPos.set(-0.41, 1.50, 0.44).applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
+      // Classic cockpit view showcasing steering wheel, live gauges & road ahead (adapts to GLB cabin)
+      _localPos.copy(this.car.dashCamLocal).applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
       _camDesiredPos.set(v.x + _localPos.x, v.y + _localPos.y, v.z + _localPos.z);
       _camDesiredLook.set(
         _camDesiredPos.x + _fwd.x * 16,
@@ -722,16 +897,33 @@ export class YemenDrivingEngine {
       v.y + chaseHeight,
       v.z - _fwd.z * chaseDist,
     );
+    const chaseGroundMin = groundHeightAt(_camDesiredPos.x, _camDesiredPos.z, v.s).y + 0.65;
+    if (_camDesiredPos.y < chaseGroundMin) {
+      _camDesiredPos.y = chaseGroundMin;
+    }
     _camDesiredLook.set(
       v.x + _fwd.x * 7.0,
       v.y + 1.55 + Math.sin(v.pitch) * 5.0,
       v.z + _fwd.z * 7.0,
     );
 
-    const smoothPos = 1 - Math.exp(-6.8 * dt);
-    const smoothLook = 1 - Math.exp(-9.5 * dt);
-    this.camera.position.lerp(_camDesiredPos, smoothPos);
-    _camLookCurrent.lerp(_camDesiredLook, smoothLook);
+    if (this.camReturnActive) {
+      // Smooth cubic ease-out transition back from inspection/free camera with zero jump
+      this.camReturnT = Math.min(1, this.camReturnT + dt / 0.62);
+      const ease = 1 - (1 - this.camReturnT) ** 3;
+      this.camera.position.lerpVectors(this.camReturnStartPos, _camDesiredPos, ease);
+      _camLookCurrent.lerpVectors(this.camReturnStartLook, _camDesiredLook, ease);
+      const safeY = groundHeightAt(this.camera.position.x, this.camera.position.z, v.s).y + 0.55;
+      if (this.camera.position.y < safeY) this.camera.position.y = safeY;
+      if (this.camReturnT >= 1) {
+        this.camReturnActive = false;
+      }
+    } else {
+      const smoothPos = 1 - Math.exp(-6.8 * dt);
+      const smoothLook = 1 - Math.exp(-9.5 * dt);
+      this.camera.position.lerp(_camDesiredPos, smoothPos);
+      _camLookCurrent.lerp(_camDesiredLook, smoothLook);
+    }
     this.camera.lookAt(_camLookCurrent);
 
     const targetFov = 58 + speedNorm * 9;
@@ -772,13 +964,16 @@ export class YemenDrivingEngine {
 
     const total = Math.max(1, DESTINATION_S - START_S);
     const done = Math.max(0, Math.min(total, v.s - START_S));
+    const gps = getRealGpsAtS(v.s);
+    const activeEntry = getVehicleEntry(this.activeVehicleId);
 
     this.onHudUpdate({
       phase: this.phase,
       speedKmh: Math.round(Math.abs(v.speed) * 3.6),
       rpm: Math.round(v.rpm),
       gear: v.gear,
-      transmissionMode: v.transmissionMode,
+      gearSelector: v.gearSelector,
+      transmissionMode: 'auto',
       engineOn: v.engineOn,
       stalled: v.stalled,
       fuelPct: Math.round(v.fuelPct),
@@ -790,18 +985,37 @@ export class YemenDrivingEngine {
       nextLandmarkAr: nextLm.nameAr,
       nextLandmarkDistM: Math.max(0, Math.round(nextLm.s - v.s)),
       cameraMode: this.cameraMode,
+      inspectionActive: this.cameraMode === 'inspection',
       timeOfDay: this.timeOfDay,
       autoCycleTime: this.autoCycleTime,
       headlights: this.headlights,
       indicator: this.indicator,
       muted: this.audio.muted,
       slopeDeg: Math.round(THREE.MathUtils.radToDeg(v.slopeAngle) * 10) / 10,
+      roadBankDeg: Math.round(THREE.MathUtils.radToDeg(roadBankAt(v.s)) * 10) / 10,
+      roadCurvatureDeg: Math.round(THREE.MathUtils.radToDeg(Math.abs(roadCurvatureAt(v.s)) * 20) * 10) / 10,
+      roadSurfaceType: roadSurfaceZoneAt(v.s),
       surface: v.surface,
       collisionFlash: v.collisionFlash,
       steeringDeg: Math.round(THREE.MathUtils.radToDeg(v.steerAngle)),
       pitchDeg: Math.round(THREE.MathUtils.radToDeg(v.pitch)),
       rollDeg: Math.round(THREE.MathUtils.radToDeg(v.roll)),
       reachedSpeedMax: Math.round(v.reachedSpeedMax),
+      gpsLat: Number(gps.lat.toFixed(5)),
+      gpsLon: Number(gps.lon.toFixed(5)),
+      elevM: gps.elevM,
+      vehicleId: activeEntry.id,
+      vehicleNameAr: activeEntry.nameAr,
+      vehicleNoticeAr: this.vehicleNoticeAr || undefined,
+      cruiseEnabled: Boolean(this.input.cruiseEnabled),
+      cruiseTargetKmh: Math.round((this.input.cruiseTargetMs ?? 40 / 3.6) * 3.6),
+      worldX: v.x,
+      worldZ: v.z,
+      yawRad: v.yaw,
+      motionBlurEnabled: this.postFx.motionBlurEnabled,
+      cloudsEnabled: this.atmosphere.cloudsEnabled,
+      colorGrade: this.postFx.gradePreset,
+      spawnS: this.spawnS,
     });
   }
 
@@ -834,15 +1048,20 @@ export class YemenDrivingEngine {
     }
 
     const canDrive = this.phase === 'driving';
-    const physOut = stepVehiclePhysics(this.vehicle, this.input, dt, canDrive);
+    if (canDrive && this.input.throttle && (this.cameraMode === 'inspection' || this.cameraMode === 'free')) {
+      this.autoReturnFromInspection();
+    }
+    const activePhysics = getVehicleEntry(this.activeVehicleId).physics;
+    const physOut = stepVehiclePhysics(this.vehicle, this.input, dt, canDrive, activePhysics);
 
     if (physOut.thudStrength > 0.15) {
       this.audio.playThud(physOut.thudStrength);
     }
 
-    // Check arrival at مدرسة العُلا الظهرين
-    if (this.phase === 'driving' && this.vehicle.s >= DESTINATION_S - 10) {
+    // Check arrival at مدرسة العُلا الظهرين (skip if player intentionally chose to spawn at/near the End!)
+    if (this.phase === 'driving' && this.spawnS < DESTINATION_S - 200 && this.vehicle.s >= DESTINATION_S - 10) {
       this.phase = 'arrived';
+      this.input.cruiseEnabled = false;
       if (!this.arrivalPlayed) {
         this.arrivalPlayed = true;
         this.audio.playArrivalChime();
@@ -850,7 +1069,7 @@ export class YemenDrivingEngine {
       this.pushHudSnapshot();
     }
 
-    const nightFactor = this.applyTimeOfDay(dt);
+    const nightFactor = this.applyTimeOfDay(dt, elapsedSec);
 
     // Living traffic & pedestrians
     const actorsOut = this.actors.update(
@@ -939,7 +1158,25 @@ export class YemenDrivingEngine {
       this.vehicle.surface,
     );
 
-    this.renderer.render(this.scene, this.camera);
+    this.camera.getWorldDirection(_currCamFwd);
+    const panDeltaX = (_currCamFwd.x - _prevCamFwd.x) * (1 / Math.max(0.016, dt)) * 0.04;
+    const panDeltaY = (_currCamFwd.y - _prevCamFwd.y) * (1 / Math.max(0.016, dt)) * 0.04;
+    _prevCamFwd.copy(_currCamFwd);
+
+    const speedNorm = Math.min(1, Math.abs(this.vehicle.speed) / 28);
+    const allowMotionBlur =
+      this.phase === 'driving' &&
+      this.cameraMode !== 'inspection' &&
+      this.cameraMode !== 'free';
+
+    this.postFx.render(
+      speedNorm,
+      panDeltaX,
+      panDeltaY,
+      this.lastSunsetFactor,
+      this.lastNightFactor,
+      allowMotionBlur,
+    );
 
     this.hudTimer += dt;
     if (this.hudTimer >= 0.08) {
@@ -963,10 +1200,35 @@ export class YemenDrivingEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
+
+    // Recursively free every geometry & material across scene (env, actors, sky dome, sun, stars)
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    this.scene.traverse((obj) => {
+      const m = obj as THREE.Mesh | THREE.Points | THREE.InstancedMesh;
+      if (m.geometry && !disposedGeos.has(m.geometry)) {
+        disposedGeos.add(m.geometry);
+        m.geometry.dispose();
+      }
+      if (m.material) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        mats.forEach((mat) => {
+          if (!disposedMats.has(mat)) {
+            disposedMats.add(mat);
+            mat.dispose();
+          }
+        });
+      }
+    });
+
+    this.postFx.dispose();
+    this.atmosphere.dispose();
+    this.actors.dispose?.();
     this.controls.dispose();
     this.audio.dispose();
     this.dust.dispose();
     this.car.dispose();
+    this.pbrAssets.dispose();
     this.textures.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
