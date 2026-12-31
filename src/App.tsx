@@ -11,6 +11,7 @@ import { checkVehicleModelAvailability, DEFAULT_VEHICLE_ID } from './sim/vehicle
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
+  paused: false,
   speedKmh: 0,
   rpm: 750,
   gear: 0,
@@ -24,7 +25,7 @@ const INITIAL_HUD: HudSnapshot = {
   progressPct: 0,
   elapsedSeconds: 0,
   currentLandmarkAr: 'مدرسة العلاء — الظهرين',
-  nextLandmarkAr: 'الغبيرة',
+  nextLandmarkAr: 'الحرف',
   nextLandmarkDistM: 680,
   cameraMode: 'third_person',
   inspectionActive: false,
@@ -121,11 +122,13 @@ export default function App() {
         onSelectVehicle={(id) => void engineRef.current?.selectVehicle(id)}
         onToggleDock={() => setDockOpen((prev) => !prev)}
         onStart={() => engineRef.current?.startDriving()}
+        onPause={() => engineRef.current?.pauseSimulation()}
+        onResume={() => engineRef.current?.resumeSimulation()}
+        onHome={() => engineRef.current?.returnToHome()}
         onReset={() => engineRef.current?.resetToStart()}
         onCamera={(m) => engineRef.current?.setCameraMode(m)}
         onTimePreset={(p) => engineRef.current?.setTimePreset(p)}
         onTimeSlider={(h) => engineRef.current?.setTimeOfDay(h)}
-        onGearSelector={(sel) => engineRef.current?.setGearSelector(sel)}
         onToggleEngine={() => engineRef.current?.toggleEngine()}
         onCycleLights={() => engineRef.current?.cycleHeadlights()}
         onIndicator={(mode) => engineRef.current?.toggleIndicator(mode)}

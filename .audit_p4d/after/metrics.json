@@ -1,0 +1,382 @@
+{
+  "mode": "after",
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": [
+    "http://127.0.0.1:3000/models/lc300_2022.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/fj60_1985.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/lc2018_vxr.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/lc300_2022.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/lc76_2016.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/fj40_1976.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/lc2018_vxr.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/fj60_1985.glb :: net::ERR_ABORTED",
+    "http://127.0.0.1:3000/models/lc300_2022.glb :: net::ERR_ABORTED"
+  ],
+  "demBounds": {
+    "DEM_X_MIN": -2222.53,
+    "DEM_X_MAX": 7345.14,
+    "DEM_Z_NORTH": -6311.87,
+    "DEM_Z_SOUTH": 1551.26
+  },
+  "segmentBounds": {
+    "xMin": -915.4,
+    "xMax": 1167.05,
+    "zNorth": -1576.06,
+    "zSouth": 492.39,
+    "latSouth": 13.3415202,
+    "latNorth": 13.3602266,
+    "lonWest": 44.230957,
+    "lonEast": 44.2501831
+  },
+  "outerDem": {
+    "meshes": 4,
+    "verts": 12996,
+    "tris": 25088,
+    "min": [
+      -2222.53,
+      -621.53,
+      -4176.06
+    ],
+    "max": [
+      3767.05,
+      641.59,
+      1551.26
+    ]
+  },
+  "sideRoads": {
+    "meshes": 3,
+    "verts": 750,
+    "tris": 744,
+    "min": [
+      -565.91,
+      -306.81,
+      -1476.06
+    ],
+    "max": [
+      1346.95,
+      29.42,
+      667.94
+    ]
+  },
+  "sideRoadSamples": [
+    {
+      "idx": 0,
+      "verts": 124,
+      "tris": 122,
+      "mid": [
+        1208.91,
+        -304.42,
+        312.92
+      ],
+      "uMax": 1.0476
+    },
+    {
+      "idx": 1,
+      "verts": 310,
+      "tris": 308,
+      "mid": [
+        783.34,
+        -82.27,
+        -1268.84
+      ],
+      "uMax": 1.0476
+    },
+    {
+      "idx": 2,
+      "verts": 316,
+      "tris": 314,
+      "mid": [
+        -474.61,
+        -25.95,
+        288.87
+      ],
+      "uMax": 1.0476
+    }
+  ],
+  "corridor": {
+    "meshes": 1,
+    "verts": 297501,
+    "tris": 593080,
+    "min": [
+      -915.4,
+      -432.87,
+      -1576.06
+    ],
+    "max": [
+      1167.05,
+      235.18,
+      492.39
+    ]
+  },
+  "materialCount": 39,
+  "geometryCount": 142,
+  "batInfo": {
+    "batchedMeshes": 87,
+    "activeInstances": 0,
+    "totalInstances": 10958
+  },
+  "geoFloraStats": {
+    "counts": {
+      "smallRock": 3162,
+      "mediumBoulder": 921,
+      "largeFormation": 142,
+      "talus": 4422,
+      "dryShrub": 439,
+      "dryGrass": 656,
+      "aridTree": 72
+    },
+    "totalInstances": 9814,
+    "chunkCount": 12,
+    "lodCount": 36,
+    "instancedMeshCount": 0,
+    "batchedMeshCount": 87,
+    "uniqueGeometries": 20,
+    "uniqueMaterials": 6,
+    "proceduralTextures": 4,
+    "geometryBytes": 264960,
+    "batchedVertexBufferBytes": 2619264,
+    "proceduralTextureVramBytes": 2795504,
+    "approxTotalTrianglesAllInstances": 1091136
+  },
+  "nonFiniteCount": 0,
+  "glErrors": [],
+  "memBeforeDispose": {
+    "geometries": 99,
+    "textures": 201
+  },
+  "disposeOk": true,
+  "pbrLoadedCount": 36,
+  "shots": [
+    {
+      "name": "01_valley_floor",
+      "pos": [
+        175,
+        -142,
+        -520
+      ],
+      "look": [
+        265,
+        -182,
+        -585
+      ],
+      "fov": 54,
+      "calls": 39,
+      "tris": 1097448,
+      "lines": 0,
+      "geometries": 41,
+      "textures": 88,
+      "programs": 14,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "02_upper_mountain_slopes",
+      "pos": [
+        -450,
+        125,
+        -1100
+      ],
+      "look": [
+        -640,
+        100,
+        -1290
+      ],
+      "fov": 56,
+      "calls": 26,
+      "tris": 1048032,
+      "lines": 0,
+      "geometries": 49,
+      "textures": 111,
+      "programs": 14,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "03_cut_bank_al_harf",
+      "pos": [
+        -344,
+        -50.5,
+        -197
+      ],
+      "look": [
+        -378,
+        -51.5,
+        -176
+      ],
+      "fov": 54,
+      "calls": 39,
+      "tris": 1090810,
+      "lines": 0,
+      "geometries": 67,
+      "textures": 149,
+      "programs": 16,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "04_wide_ghubayrah_al_harf",
+      "pos": [
+        -55,
+        95,
+        -15
+      ],
+      "look": [
+        -240,
+        -60,
+        -210
+      ],
+      "fov": 54,
+      "calls": 50,
+      "tris": 1329234,
+      "lines": 0,
+      "geometries": 81,
+      "textures": 166,
+      "programs": 16,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "05_talus_and_boulders_closeup",
+      "pos": [
+        -397.17,
+        -54.53,
+        -315.42
+      ],
+      "look": [
+        -378.36,
+        -49.05,
+        -331.98
+      ],
+      "fov": 52,
+      "calls": 63,
+      "tris": 1323032,
+      "lines": 0,
+      "geometries": 87,
+      "textures": 167,
+      "programs": 18,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "06_outer_horizon_boundary",
+      "pos": [
+        -600,
+        180,
+        -900
+      ],
+      "look": [
+        -1900,
+        -120,
+        -1800
+      ],
+      "fov": 58,
+      "calls": 25,
+      "tris": 1040244,
+      "lines": 0,
+      "geometries": 87,
+      "textures": 167,
+      "programs": 18,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "07_side_road_transition_1",
+      "pos": [
+        -217.83,
+        36.8,
+        108.72
+      ],
+      "look": [
+        -233.83,
+        26.3,
+        88.72
+      ],
+      "fov": 52,
+      "calls": 46,
+      "tris": 1263974,
+      "lines": 0,
+      "geometries": 89,
+      "textures": 173,
+      "programs": 18,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "08_side_road_transition_2",
+      "pos": [
+        434.25,
+        11.73,
+        -1044.36
+      ],
+      "look": [
+        452.25,
+        0.23,
+        -1066.36
+      ],
+      "fov": 52,
+      "calls": 43,
+      "tris": 1103548,
+      "lines": 0,
+      "geometries": 99,
+      "textures": 201,
+      "programs": 18,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "10_side_road_way398361405",
+      "pos": [
+        538.61,
+        -45.64,
+        -1221.63
+      ],
+      "look": [
+        562.61,
+        -59.14,
+        -1245.63
+      ],
+      "fov": 52,
+      "calls": 34,
+      "tris": 1061084,
+      "lines": 0,
+      "geometries": 99,
+      "textures": 201,
+      "programs": 18,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    },
+    {
+      "name": "09_terrain_meets_sky",
+      "pos": [
+        120,
+        65,
+        -260
+      ],
+      "look": [
+        1100,
+        -15,
+        -900
+      ],
+      "fov": 56,
+      "calls": 47,
+      "tris": 1107608,
+      "lines": 0,
+      "geometries": 99,
+      "textures": 201,
+      "programs": 18,
+      "fogColor": "#bbab96",
+      "fogDensity": 0.000484,
+      "skyHorizon": "#ccb89f"
+    }
+  ]
+}

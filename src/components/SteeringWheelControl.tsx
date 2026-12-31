@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface SteeringWheelControlProps {
   onSteer: (axis: number | null) => void;
@@ -27,10 +27,37 @@ export function SteeringWheelControl({ onSteer }: SteeringWheelControlProps) {
     return (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
   };
 
+  const onSteerRef = useRef(onSteer);
+  onSteerRef.current = onSteer;
+
+  const resetWheel = useCallback(() => {
+    activePointerId.current = null;
+    accumulatedDegRef.current = 0;
+    setAngleDeg(0);
+    setDragging(false);
+    onSteerRef.current(null);
+  }, []);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.hidden) resetWheel();
+    };
+    window.addEventListener('blur', resetWheel);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', resetWheel);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [resetWheel]);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== null) return;
     activePointerId.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if Android WebView rejects capture
+    }
     lastAngleRef.current = getPointerAngleDeg(e.clientX, e.clientY);
     setDragging(true);
   };
@@ -53,16 +80,12 @@ export function SteeringWheelControl({ onSteer }: SteeringWheelControlProps) {
 
   const releaseWheel = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== e.pointerId) return;
-    activePointerId.current = null;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // Ignore if capture already lost
     }
-    accumulatedDegRef.current = 0;
-    setAngleDeg(0);
-    setDragging(false);
-    onSteer(null);
+    resetWheel();
   };
 
   return (
@@ -72,6 +95,8 @@ export function SteeringWheelControl({ onSteer }: SteeringWheelControlProps) {
       onPointerMove={handlePointerMove}
       onPointerUp={releaseWheel}
       onPointerCancel={releaseWheel}
+      onLostPointerCapture={releaseWheel}
+      onContextMenu={(e) => e.preventDefault()}
       role="slider"
       aria-label="الدركسون"
       aria-valuemin={-100}

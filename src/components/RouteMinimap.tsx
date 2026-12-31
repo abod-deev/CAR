@@ -1,6 +1,7 @@
 import { MapPin, ZoomIn, ZoomOut } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ROAD_LENGTH, sampleRoad } from '../sim/road';
+import { REAL_OSM_PLACES } from '../sim/routeData';
 import { ROUTE_LANDMARKS } from '../sim/types';
 
 interface RouteMinimapProps {
@@ -61,9 +62,16 @@ export function RouteMinimap({
     const cz = (minZ + maxZ) * 0.5;
     const half = Math.max(spanX, spanZ) * 0.5 + pad;
 
+    const nearbyPlaces = REAL_OSM_PLACES.filter((p) => p.nameAr.trim() === 'الغبيرة').map((p) => ({
+      nameAr: p.nameAr.trim(),
+      x: p.x,
+      z: p.z,
+    }));
+
     return {
       pts,
       landmarks,
+      nearbyPlaces,
       fullBox: `${cx - half} ${cz - half} ${half * 2} ${half * 2}`,
       fullHalf: half,
     };
@@ -172,6 +180,18 @@ export function RouteMinimap({
               strokeLinejoin="round"
             />
           )}
+
+          {/* Nearby off-road settlement marker (الغبيرة at exact OSM coordinates) */}
+          {mapData.nearbyPlaces.map((np) => (
+            <polygon
+              key={np.nameAr}
+              transform={`translate(${np.x}, ${np.z})`}
+              points={`0,${-dotR * 0.9} ${dotR * 0.9},0 0,${dotR * 0.9} ${-dotR * 0.9},0`}
+              fill="#38bdf8"
+              stroke="#14110e"
+              strokeWidth={strokeW * 0.32}
+            />
+          ))}
 
           {/* Key route landmarks (start, junction, destination) */}
           {mapData.landmarks.map((lm, i) => {

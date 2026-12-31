@@ -17,13 +17,13 @@ export interface PbrAssetLibrary {
   soil: PbrTextureSet;
   concreteWall: PbrTextureSet;
   concreteBarrier: PbrTextureSet;
-  satelliteOrthoMap: THREE.Texture;
   roadMarkingsMap: THREE.CanvasTexture;
   roadMarkingsEdgeOnlyMap: THREE.CanvasTexture;
+  whenReady: Promise<void>;
   dispose: () => void;
 }
 
-/** Creates a tiny valid placeholder texture so frame 0 renders immediately with zero WebGL warnings or white flash. */
+/** Creates a tiny valid placeholder texture so frame 0 renders immediately with zero white flash. */
 function makeSolidCanvas(hex: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = 2;
@@ -94,12 +94,14 @@ function createRoadMarkingsTexture(includeCenterDash: boolean): THREE.CanvasText
 
 /**
  * Loads all 9 local CC0 Poly Haven PBR texture sets from `/assets/materials/*`.
- * Uses zero external URLs at runtime; swaps smoothly from realistic fallback pixels once local JPGs decode.
+ * Uses zero external URLs at runtime; disposes the 2x2 placeholder WebGL texture and swaps THREE.Source
+ * once local JPGs decode so WebGL2 allocates full-resolution immutable texStorage2D cleanly.
  */
 export function loadLocalPbrAssets(renderer: THREE.WebGLRenderer): PbrAssetLibrary {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const imageLoader = new THREE.ImageLoader();
   const allTextures: THREE.Texture[] = [];
+  const pendingLoads: Promise<void>[] = [];
   let disposed = false;
 
   const loadTex = (
@@ -124,18 +126,26 @@ export function loadLocalPbrAssets(renderer: THREE.WebGLRenderer): PbrAssetLibra
     tex.needsUpdate = true;
     allTextures.push(tex);
 
-    imageLoader.load(
-      url,
-      (img) => {
-        if (disposed) return;
-        tex.image = img;
-        tex.needsUpdate = true;
-      },
-      undefined,
-      () => {
-        // Keep realistic neutral fallback canvas if running in an unusual subpath
-      },
-    );
+    const p = new Promise<void>((resolve) => {
+      imageLoader.load(
+        url,
+        (img) => {
+          if (!disposed) {
+            // Reallocate WebGL2 immutable storage cleanly instead of calling texSubImage2D into 2x2 placeholder
+            tex.dispose();
+            tex.source = new THREE.TextureSource(img);
+            tex.needsUpdate = true;
+          }
+          resolve();
+        },
+        undefined,
+        () => {
+          // Keep realistic neutral fallback canvas if running in an unusual subpath
+          resolve();
+        },
+      );
+    });
+    pendingLoads.push(p);
     return tex;
   };
 
@@ -160,21 +170,13 @@ export function loadLocalPbrAssets(renderer: THREE.WebGLRenderer): PbrAssetLibra
   const concreteWall = loadSet('/assets/materials/concrete/wall', '#6e6a62', '#ededed');
   const concreteBarrier = loadSet('/assets/materials/concrete/barrier', '#68645c', '#ececec');
 
-  const satelliteOrthoMap = loadTex(
-    '/assets/reference/satellite_dhahrain_segment.jpg',
-    true,
-    '#4f4d3b',
-    1,
-    1,
-  );
-  satelliteOrthoMap.wrapS = THREE.ClampToEdgeWrapping;
-  satelliteOrthoMap.wrapT = THREE.ClampToEdgeWrapping;
-
   const roadMarkingsMap = createRoadMarkingsTexture(true);
   roadMarkingsMap.anisotropy = maxAniso;
   const roadMarkingsEdgeOnlyMap = createRoadMarkingsTexture(false);
   roadMarkingsEdgeOnlyMap.anisotropy = maxAniso;
   allTextures.push(roadMarkingsMap, roadMarkingsEdgeOnlyMap);
+
+  const whenReady = Promise.all(pendingLoads).then(() => undefined);
 
   return {
     asphaltDark,
@@ -186,9 +188,9 @@ export function loadLocalPbrAssets(renderer: THREE.WebGLRenderer): PbrAssetLibra
     soil,
     concreteWall,
     concreteBarrier,
-    satelliteOrthoMap,
     roadMarkingsMap,
     roadMarkingsEdgeOnlyMap,
+    whenReady,
     dispose: () => {
       disposed = true;
       allTextures.forEach((t) => t.dispose());

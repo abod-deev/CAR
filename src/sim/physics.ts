@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getCorridorBounds, groundHeightAt, projectToRoad, ROAD_LENGTH, sampleRoad } from './road';
+import { getCorridorBounds, groundHeightAt, projectToRoad, ROAD_LENGTH, roadHalfWidthsAt, sampleRoad } from './road';
 import type { GearSelector, SimulationControls, TransmissionMode } from './types';
 
 export interface VehiclePhysicsConfig {
@@ -58,6 +58,8 @@ export interface VehiclePhysicsState {
   wheelSpin: number;
   pitch: number;        // body pitch radians
   roll: number;         // body roll radians
+  roadPitch: number;    // ground plane pitch radians
+  roadRoll: number;     // ground plane roll radians
   heave: number;        // suspension heave meters
   wheelY: [number, number, number, number]; // FL, FR, RL, RR world offset from body base
   luggagePitch: number;
@@ -69,18 +71,52 @@ export interface VehiclePhysicsState {
   collisionFlash: number;
   reachedSpeedMax: number;
   bumpCooldown: number;
+  brakeHoldAtStop: number; // Hold timer at 0 km/h before engaging Reverse
 }
 
-export function createInitialVehicleState(startS = 14, lateralOffset?: number): VehiclePhysicsState {
+export function createInitialVehicleState(
+  startS = 14,
+  lateralOffset?: number,
+  config: VehiclePhysicsConfig = DEFAULT_FJ60_PHYSICS,
+): VehiclePhysicsState {
   const sample = sampleRoad(startS);
-  const startOffset = lateralOffset !== undefined ? lateralOffset : startS < 120 ? 2.6 : 0;
+  const hws = roadHalfWidthsAt(startS);
+  const defaultStartLat = startS < 120 ? Math.max(0, Math.min(0.75, hws.right - 1.45)) : 0;
+  const startOffset = lateralOffset !== undefined ? lateralOffset : defaultStartLat;
   const x = sample.point.x + sample.right.x * startOffset;
   const z = sample.point.z + sample.right.z * startOffset;
   const yaw = Math.atan2(-sample.tangent.x, -sample.tangent.z);
-  const g = groundHeightAt(x, z, startS);
+
+  const wheelbase = config.wheelbase || WHEELBASE;
+  const trackHalf = config.trackHalf || TRACK_HALF;
+  const halfWb = wheelbase * 0.5;
+  const fwdX = -Math.sin(yaw);
+  const fwdZ = -Math.cos(yaw);
+  const rightX = Math.cos(yaw);
+  const rightZ = -Math.sin(yaw);
+
+  const gFL = groundHeightAt(x + fwdX * halfWb - rightX * trackHalf, z + fwdZ * halfWb - rightZ * trackHalf, startS);
+  const gFR = groundHeightAt(x + fwdX * halfWb + rightX * trackHalf, z + fwdZ * halfWb + rightZ * trackHalf, startS);
+  const gRL = groundHeightAt(x - fwdX * halfWb - rightX * trackHalf, z - fwdZ * halfWb - rightZ * trackHalf, startS);
+  const gRR = groundHeightAt(x - fwdX * halfWb + rightX * trackHalf, z - fwdZ * halfWb + rightZ * trackHalf, startS);
+
+  const avgY = (gFL.y + gFR.y + gRL.y + gRR.y) * 0.25;
+  const frontY = (gFL.y + gFR.y) * 0.5;
+  const rearY = (gRL.y + gRR.y) * 0.5;
+  const leftY = (gFL.y + gRL.y) * 0.5;
+  const rightY = (gFR.y + gRR.y) * 0.5;
+  const roadPitch = Math.atan2(frontY - rearY, wheelbase);
+  const roadRoll = Math.atan2(rightY - leftY, trackHalf * 2);
+  const frontHalfDelta = (frontY - rearY) * 0.5;
+  const rightHalfDelta = (rightY - leftY) * 0.5;
+  const pFL = frontHalfDelta - rightHalfDelta;
+  const pFR = frontHalfDelta + rightHalfDelta;
+  const pRL = -frontHalfDelta - rightHalfDelta;
+  const pRR = -frontHalfDelta + rightHalfDelta;
+
   return {
     x,
-    y: g.y,
+    y: avgY,
     z,
     yaw,
     speed: 0,
@@ -94,19 +130,27 @@ export function createInitialVehicleState(startS = 14, lateralOffset?: number): 
     stalled: false,
     fuelPct: 86,
     wheelSpin: 0,
-    pitch: sample.pitch,
-    roll: 0,
+    pitch: roadPitch,
+    roll: roadRoll,
+    roadPitch,
+    roadRoll,
     heave: 0,
-    wheelY: [0, 0, 0, 0],
+    wheelY: [
+      pFL + THREE.MathUtils.clamp(gFL.y - (avgY + pFL), -0.14, 0.18),
+      pFR + THREE.MathUtils.clamp(gFR.y - (avgY + pFR), -0.14, 0.18),
+      pRL + THREE.MathUtils.clamp(gRL.y - (avgY + pRL), -0.14, 0.18),
+      pRR + THREE.MathUtils.clamp(gRR.y - (avgY + pRR), -0.14, 0.18),
+    ],
     luggagePitch: 0,
     luggageRoll: 0,
     slopeAngle: sample.pitch,
-    surface: g.surface,
+    surface: gFL.surface,
     s: startS,
     lateral: startOffset,
     collisionFlash: 0,
     reachedSpeedMax: 0,
     bumpCooldown: 0,
+    brakeHoldAtStop: 0,
   };
 }
 
@@ -131,6 +175,7 @@ export interface PhysicsStepOutput {
   reversing: boolean;
   throttleAmount: number;
   thudStrength: number;
+  directionChanged: boolean;
 }
 
 export function stepVehiclePhysics(
@@ -167,15 +212,97 @@ export function stepVehiclePhysics(
   const targetSteer = steerInput * maxSteer;
   state.steerAngle = THREE.MathUtils.damp(state.steerAngle, targetSteer, steerRate * 2.0, safeDt);
 
-  // Full Automatic Transmission (P / R / N / D)
-  // Always enforces real selector behavior across all vehicles (no manual shifting required)
-  const selector = state.gearSelector;
+  // Automatic Two-Pedal Direction State Machine (D / R / N managed automatically behind the scenes)
+  // Preserves existing 4-speed torque-converter physics across ALL vehicles.
   state.transmissionMode = 'auto';
+  const STOP_EPS = 0.22;        // m/s (~0.8 km/h) stop threshold before any direction change
+  const REVERSE_HOLD_SEC = 0.22; // Brief safety pause after reaching 0 before shifting into R
+  const MAX_REVERSE_SPEED = 7.5; // m/s (~27 km/h) controlled reverse speed limit
 
-  let reversing = false;
-  let effectiveThrottle = throttleInput;
-  const effectiveBrake = brakeInput;
+  let effectiveThrottle = 0;
+  let effectiveBrake = 0;
+  let isBrakingLight = false;
+  let autoHoldStop = false;
+  let directionChanged = false;
+  const prevSelector = state.gearSelector;
 
+  if (!canDrive || !state.engineOn || state.stalled) {
+    // Non-driving showcase/arrived or engine off: keep existing safe behavior
+    state.brakeHoldAtStop = 0;
+    effectiveBrake = !canDrive ? 1.0 : brakeInput;
+    effectiveThrottle = 0;
+    if (canDrive && (brakeInput > 0 || controls.handbrake)) {
+      isBrakingLight = true;
+    }
+  } else if (throttleInput > 0 && brakeInput > 0) {
+    // Safety priority when both pedals are pressed: brake smoothly to stop without flipping direction
+    state.brakeHoldAtStop = 0;
+    effectiveBrake = 1.0;
+    isBrakingLight = true;
+  } else if (throttleInput > 0) {
+    state.brakeHoldAtStop = 0;
+    if (state.speed < -STOP_EPS) {
+      // Currently reversing -> MUST decelerate to 0 first before shifting to D!
+      effectiveBrake = 0.92;
+      isBrakingLight = true;
+    } else {
+      // Reached stop from reverse -> settle strictly at 0 before engaging D
+      if (state.gearSelector === 'R') {
+        state.speed = 0;
+      }
+      if (state.gearSelector !== 'D') {
+        state.gearSelector = 'D';
+        state.gear = 1;
+        directionChanged = prevSelector !== 'D';
+      }
+      effectiveThrottle = throttleInput;
+    }
+  } else if (brakeInput > 0) {
+    if (state.speed > STOP_EPS) {
+      // Currently moving forward -> brake progressively to 0 first before engaging R!
+      state.brakeHoldAtStop = 0;
+      effectiveBrake = brakeInput;
+      isBrakingLight = true;
+    } else if (state.gearSelector !== 'R') {
+      // Reached 0 km/h -> brief safety hold before shifting automatically into Reverse
+      state.speed = 0;
+      effectiveBrake = 1.0;
+      isBrakingLight = true;
+      state.brakeHoldAtStop += safeDt;
+      if (state.brakeHoldAtStop >= REVERSE_HOLD_SEC) {
+        state.gearSelector = 'R';
+        state.gear = -1;
+        directionChanged = true;
+      }
+    } else {
+      // Already in Reverse and user continues holding Brake -> gradual limited reverse acceleration
+      effectiveThrottle = 0.45;
+      effectiveBrake = 0;
+      isBrakingLight = false;
+    }
+  } else {
+    // Both pedals released
+    state.brakeHoldAtStop = 0;
+    if (controls.cruiseEnabled && state.gearSelector === 'D') {
+      // Cruise control keeps driving forward when active and brake is untouched
+      effectiveThrottle = 0;
+    } else if (Math.abs(state.speed) <= STOP_EPS) {
+      // Completely stopped with no input -> settle cleanly into Neutral with light anti-rollback hold
+      state.speed = 0;
+      if (state.gearSelector !== 'N' && state.gearSelector !== 'P') {
+        state.gearSelector = 'N';
+        state.gear = 0;
+      }
+      autoHoldStop = true;
+    } else if (state.speed < -STOP_EPS) {
+      // Releasing brake while reversing -> stop reverse acceleration and decelerate gradually to 0
+      effectiveThrottle = 0;
+      effectiveBrake = 0;
+    }
+  }
+
+  const selector = state.gearSelector;
+  let reversing = selector === 'R';
   const slopeDeg = THREE.MathUtils.radToDeg(state.slopeAngle);
 
   // Slope-aware automatic Cruise Control (السرعة التلقائية)
@@ -185,13 +312,12 @@ export function stepVehiclePhysics(
     selector === 'D' &&
     state.engineOn &&
     !state.stalled &&
-    effectiveBrake === 0 &&
+    brakeInput === 0 &&
     !controls.handbrake
   ) {
     const targetMs = Math.max(4.5, Math.min(31.0, controls.cruiseTargetMs ?? state.speed));
     const speedErr = targetMs - state.speed;
     if (speedErr < -1.4) {
-      // Going downhill faster than target -> release throttle for engine braking
       effectiveThrottle = Math.max(throttleInput, 0);
     } else {
       const slopeFf = Math.max(0, Math.sin(state.slopeAngle) * 2.35);
@@ -261,10 +387,15 @@ export function stepVehiclePhysics(
     if (effectiveThrottle > 0) {
       const torque = engineTorqueNm(state.rpm) * torqueScale;
       const eff = 0.86;
-      // Strong low-speed torque-converter multiplication in 1st/R so loaded mountain hill starts climb confidently
-      const maxMult = state.gear === 1 || state.gear === -1 ? 1.85 : 1.25;
+      // Strong low-speed torque-converter multiplication in 1st so loaded mountain hill starts climb confidently
+      const maxMult = state.gear === 1 ? 1.85 : state.gear === -1 ? 1.35 : 1.25;
       const converterMult = THREE.MathUtils.lerp(maxMult, 1.0, launchSlip);
       driveForce = (torque * ratio * FINAL_DRIVE * eff * converterMult * effectiveThrottle) / wheelR;
+      // Keep Reverse acceleration smooth, gradual & predictable across high-torque SUVs too
+      if (state.gear === -1) {
+        const revMaxForce = 6400 * (mass / VEHICLE_MASS);
+        driveForce = Math.max(-revMaxForce, driveForce);
+      }
       // Soft rev limiter near redline
       if (state.rpm > MAX_RPM - 150) {
         driveForce *= 0.25;
@@ -272,13 +403,17 @@ export function stepVehiclePhysics(
       // Subtle fuel consumption
       state.fuelPct = Math.max(4, state.fuelPct - safeDt * 0.015 * (0.5 + effectiveThrottle));
     } else {
-      // Proportional inline-6 compression engine braking downhill (holds speed naturally instead of halting!)
-      if (speedAbs > 1.2) {
-        driveForce = -Math.sign(state.speed) * Math.min(980, speedAbs * 58 + Math.abs(ratio) * 95);
-      } else if (effectiveBrake === 0 && !controls.handbrake) {
-        // Light realistic idle torque-converter creep forward in D or backward in R
-        driveForce = Math.sign(ratio) * 680 * torqueScale;
+      // Proportional inline-6 compression engine braking
+      if (speedAbs > STOP_EPS) {
+        if (selector === 'R') {
+          // Smooth gradual deceleration when releasing brake during Reverse
+          driveForce =
+            -Math.sign(state.speed) * Math.min(5400 * (mass / VEHICLE_MASS), (2100 + speedAbs * 520) * (mass / VEHICLE_MASS));
+        } else {
+          driveForce = -Math.sign(state.speed) * Math.min(980, speedAbs * 58 + Math.abs(ratio) * 95);
+        }
       }
+      // Two-pedal mode: ZERO unintended idle creep when neither pedal is pressed!
     }
   } else if (state.engineOn && !state.stalled) {
     // Free-rev smoothly in P or N without applying any drive force
@@ -301,8 +436,8 @@ export function stepVehiclePhysics(
     (effectiveBrake > 0 ? 12000 * brakeScale * effectiveBrake : 0) +
     (controls.handbrake ? 14000 * brakeScale : 0);
 
-  if (isParked && speedAbs < 0.8) {
-    // Hard parking pawl lock: zero rolling even on steep 11° mountain slope
+  if ((isParked && speedAbs < 0.8) || (autoHoldStop && speedAbs <= STOP_EPS)) {
+    // Hard parking pawl lock or gentle auto-hold at complete standstill (zero slope rollback while idle in N)
     state.speed = 0;
     driveForce = 0;
     brakeForce = 0;
@@ -316,7 +451,7 @@ export function stepVehiclePhysics(
   }
 
   const prevSpeed = state.speed;
-  if (isParked && speedAbs < 0.8) {
+  if ((isParked && speedAbs < 0.8) || (autoHoldStop && speedAbs <= STOP_EPS)) {
     state.speed = 0;
   } else {
     const netForce = driveForce + slopeForce + rollingForce + aeroDrag + brakeForce;
@@ -324,21 +459,18 @@ export function stepVehiclePhysics(
     state.speed += accel * safeDt;
   }
 
-  // Prevent unintended direction flip when braking to a stop or parking
-  if ((effectiveBrake > 0 || isParked) && Math.sign(prevSpeed) !== Math.sign(state.speed) && Math.abs(prevSpeed) < 2.5) {
+  // Strictly prevent direction flip during braking, throttle-braking from Reverse, or parking
+  if ((effectiveBrake > 0 || isParked) && Math.sign(prevSpeed) !== Math.sign(state.speed) && Math.abs(prevSpeed) < 3.5) {
+    state.speed = 0;
+  }
+  // When coasting backward with pedals released, settle cleanly at 0 instead of overshooting forward
+  if (selector === 'R' && effectiveThrottle === 0 && prevSpeed < 0 && state.speed > 0) {
     state.speed = 0;
   }
 
-  // Prevent rolling backward when actively throttling in D on moderate stops, or vice versa in R
-  if (selector === 'D' && effectiveThrottle > 0.25 && state.speed < -0.5) {
-    state.speed = Math.min(0, state.speed + 8 * safeDt);
-  } else if (selector === 'R' && effectiveThrottle > 0.25 && state.speed > 0.5) {
-    state.speed = Math.max(0, state.speed - 8 * safeDt);
-  }
-
-  // Realistic top speed scaled gently by engine torque ratio
+  // Smooth limited reverse speed & realistic top forward speed scaled by vehicle torque
   const maxFwd = THREE.MathUtils.clamp(30.0 * (0.9 + torqueScale * 0.14), 26.0, 44.0);
-  state.speed = THREE.MathUtils.clamp(state.speed, -8.5, maxFwd);
+  state.speed = THREE.MathUtils.clamp(state.speed, -MAX_REVERSE_SPEED, maxFwd);
   state.reachedSpeedMax = Math.max(state.reachedSpeedMax, Math.abs(state.speed) * 3.6);
 
   // Bicycle kinematics turning + dusty lateral grip slip
@@ -383,8 +515,8 @@ export function stepVehiclePhysics(
   }
 
   // Clamp along start/end of route smoothly
-  if (state.s < 2) {
-    state.s = 2;
+  if (state.s < 0.1) {
+    state.s = 0.1;
     state.speed = Math.max(0, state.speed);
   } else if (state.s > ROAD_LENGTH - 18) {
     state.s = ROAD_LENGTH - 18;
@@ -417,34 +549,64 @@ export function stepVehiclePhysics(
   }
 
   state.surface = gFL.surface !== 'asphalt' ? gFL.surface : gRL.surface !== 'asphalt' ? gRL.surface : gFR.surface;
-  state.y = THREE.MathUtils.damp(state.y, avgY, 16, safeDt);
+
+  // Keep vehicle base synchronized directly to the 4-wheel road average height so fast descents
+  // and concave slope bowls never lag behind or force wheelY against suspension clamp stops.
+  // Sprung chassis inertia travels cleanly on `heave` and weight-transfer body angles.
+  const prevY = state.y;
+  state.y = avgY;
+  const compliance = 1 / Math.max(0.65, suspStiff);
+  const dyDelta = Math.abs(avgY - prevY) < 1.5 ? avgY - prevY : 0;
+  state.heave = THREE.MathUtils.clamp(
+    THREE.MathUtils.damp(state.heave - dyDelta * 0.42 * compliance, 0, 12.5, safeDt),
+    -0.065,
+    0.065,
+  );
 
   // Weight transfer: squat on acceleration, dive on braking, body roll on high cornering
   const longAccel = (state.speed - prevSpeed) / Math.max(0.001, safeDt);
-  const compliance = 1 / Math.max(0.65, suspStiff);
   const squatPitch = THREE.MathUtils.clamp(longAccel * 0.011 * compliance, -0.055, 0.055);
   const cornerRoll = THREE.MathUtils.clamp(-latAccel * 0.014 * compliance, -0.075, 0.075);
 
-  state.pitch = THREE.MathUtils.damp(state.pitch, roadPitch + squatPitch, 8.5, safeDt);
-  state.roll = THREE.MathUtils.damp(state.roll, roadRoll + cornerRoll, 8.5, safeDt);
+  const dynPitch = THREE.MathUtils.clamp(
+    THREE.MathUtils.damp(state.pitch - state.roadPitch, squatPitch, 8.5, safeDt),
+    -0.06,
+    0.06,
+  );
+  const dynRoll = THREE.MathUtils.clamp(
+    THREE.MathUtils.damp(state.roll - state.roadRoll, cornerRoll, 8.5, safeDt),
+    -0.08,
+    0.08,
+  );
+  state.roadPitch = roadPitch;
+  state.roadRoll = roadRoll;
+  state.pitch = roadPitch + dynPitch;
+  state.roll = roadRoll + dynRoll;
 
   // Secondary spring sway on the roof rack travel luggage
   state.luggagePitch = THREE.MathUtils.damp(state.luggagePitch, -squatPitch * 1.4, 5.2, safeDt);
   state.luggageRoll = THREE.MathUtils.damp(state.luggageRoll, cornerRoll * 1.55, 5.2, safeDt);
 
-  // Individual wheel vertical offsets relative to chassis center height
-  state.wheelY[0] = THREE.MathUtils.clamp(gFL.y - state.y, -0.14, 0.18);
-  state.wheelY[1] = THREE.MathUtils.clamp(gFR.y - state.y, -0.14, 0.18);
-  state.wheelY[2] = THREE.MathUtils.clamp(gRL.y - state.y, -0.14, 0.18);
-  state.wheelY[3] = THREE.MathUtils.clamp(gRR.y - state.y, -0.14, 0.18);
+  // Individual wheel vertical offsets: road-plane slope offset + clamped local ground warp/suspension travel
+  const frontHalfDelta = (frontY - rearY) * 0.5;
+  const rightHalfDelta = (rightY - leftY) * 0.5;
+  const pFL = frontHalfDelta - rightHalfDelta;
+  const pFR = frontHalfDelta + rightHalfDelta;
+  const pRL = -frontHalfDelta - rightHalfDelta;
+  const pRR = -frontHalfDelta + rightHalfDelta;
+  state.wheelY[0] = pFL + THREE.MathUtils.clamp(gFL.y - (state.y + pFL), -0.14, 0.18);
+  state.wheelY[1] = pFR + THREE.MathUtils.clamp(gFR.y - (state.y + pFR), -0.14, 0.18);
+  state.wheelY[2] = pRL + THREE.MathUtils.clamp(gRL.y - (state.y + pRL), -0.14, 0.18);
+  state.wheelY[3] = pRR + THREE.MathUtils.clamp(gRR.y - (state.y + pRR), -0.14, 0.18);
 
   // Wheel rotation synchronized with vehicle linear movement
   state.wheelSpin -= (state.speed / wheelR) * safeDt;
 
   return {
-    braking: effectiveBrake > 0 || controls.handbrake,
+    braking: isBrakingLight || controls.handbrake,
     reversing,
     throttleAmount: effectiveThrottle,
     thudStrength,
+    directionChanged,
   };
 }

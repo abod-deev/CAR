@@ -4,9 +4,12 @@ import {
   ChevronUp,
   Compass,
   Gauge,
+  Home,
   Lightbulb,
   MapPin,
   Moon,
+  Pause,
+  Play,
   Power,
   RotateCcw,
   Sun,
@@ -15,7 +18,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { START_S } from '../sim/road';
 import { ROUTE_LANDMARKS } from '../sim/types';
 import type {
@@ -39,11 +42,13 @@ interface HudOverlayProps {
   onSelectVehicle: (vehicleId: string) => void;
   onToggleDock: () => void;
   onStart: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onHome: () => void;
   onReset: () => void;
   onCamera: (mode: CameraMode) => void;
   onTimePreset: (preset: TimePreset) => void;
   onTimeSlider: (hour: number) => void;
-  onGearSelector: (selector: GearSelector) => void;
   onToggleEngine: () => void;
   onCycleLights: () => void;
   onIndicator: (mode: IndicatorMode) => void;
@@ -66,13 +71,6 @@ const CAMERA_OPTIONS: { id: CameraMode; label: string; keyHint: string }[] = [
   { id: 'cinematic', label: 'سينمائية', keyHint: '4' },
   { id: 'inspection', label: 'معاينة السيارة', keyHint: '5' },
   { id: 'free', label: 'حرة', keyHint: '6' },
-];
-
-const GEAR_SELECTORS: { id: GearSelector; hintAr: string }[] = [
-  { id: 'P', hintAr: 'وقوف' },
-  { id: 'R', hintAr: 'رجوع' },
-  { id: 'N', hintAr: 'فصل' },
-  { id: 'D', hintAr: 'قيادة' },
 ];
 
 const TIME_PRESETS: { id: TimePreset; label: string; Icon: typeof Sun }[] = [
@@ -115,11 +113,13 @@ export function HudOverlay({
   onSelectVehicle,
   onToggleDock,
   onStart,
+  onPause,
+  onResume,
+  onHome,
   onReset,
   onCamera,
   onTimePreset,
   onTimeSlider,
-  onGearSelector,
   onToggleEngine,
   onCycleLights,
   onIndicator,
@@ -137,6 +137,92 @@ export function HudOverlay({
   const [dockTab, setDockTab] = useState<'drive' | 'camera' | 'world'>('drive');
   const [steerMode, setSteerMode] = useState<'buttons' | 'wheel'>('buttons');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pressedKey, setPressedKey] = useState<Partial<Record<'left' | 'right' | 'brake' | 'throttle', boolean>>>({});
+  const activePointersRef = useRef<Record<'left' | 'right' | 'brake' | 'throttle', Set<number>>>({
+    left: new Set<number>(),
+    right: new Set<number>(),
+    brake: new Set<number>(),
+    throttle: new Set<number>(),
+  });
+
+  const onHornRef = useRef(onHorn);
+  onHornRef.current = onHorn;
+  const onTouchControlRef = useRef(onTouchControl);
+  onTouchControlRef.current = onTouchControl;
+
+  const clearHeldControls = useCallback(() => {
+    const map = activePointersRef.current;
+    (Object.keys(map) as Array<'left' | 'right' | 'brake' | 'throttle'>).forEach((k) => {
+      if (map[k].size > 0) {
+        map[k].clear();
+        onTouchControlRef.current(k, false);
+      }
+    });
+    setPressedKey((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+    onHornRef.current(false);
+  }, []);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.hidden) clearHeldControls();
+    };
+    window.addEventListener('blur', clearHeldControls);
+    window.addEventListener('pagehide', clearHeldControls);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', clearHeldControls);
+      window.removeEventListener('pagehide', clearHeldControls);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [clearHeldControls]);
+
+  useEffect(() => {
+    if (hud.paused || hud.phase !== 'driving') {
+      clearHeldControls();
+    }
+  }, [hud.paused, hud.phase, clearHeldControls]);
+
+  const bindHold = (key: 'left' | 'right' | 'brake' | 'throttle') => {
+    const syncActive = (active: boolean) => {
+      setPressedKey((prev) => (Boolean(prev[key]) === active ? prev : { ...prev, [key]: active }));
+      onTouchControl(key, active);
+    };
+    const releasePointer = (e: React.PointerEvent<HTMLButtonElement>, shouldReleaseCapture: boolean) => {
+      const pointers = activePointersRef.current[key];
+      if (!pointers.delete(e.pointerId)) return;
+      if (shouldReleaseCapture) {
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore if capture already lost
+        }
+      }
+      if (pointers.size === 0) {
+        syncActive(false);
+      }
+    };
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (hud.paused) return;
+        e.preventDefault();
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if browser rejects capture
+        }
+        const pointers = activePointersRef.current[key];
+        const wasEmpty = pointers.size === 0;
+        pointers.add(e.pointerId);
+        if (wasEmpty) {
+          syncActive(true);
+        }
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => releasePointer(e, true),
+      onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => releasePointer(e, false),
+      onLostPointerCapture: (e: React.PointerEvent<HTMLButtonElement>) => releasePointer(e, false),
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    };
+  };
 
   const activeSpawnS = hud.spawnS ?? START_S;
   const activeSpawnLabel = (() => {
@@ -361,11 +447,71 @@ export function HudOverlay({
     );
   }
 
-  // --- Active Driving HUD (Unobstructed center viewport + Collapsible Bottom Dock) ---
+  // --- Paused Menu Overlay (Landscape phone optimized, zero overlap with driving controls!) ---
+  if (hud.paused) {
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[rgba(10,8,6,0.68)]">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="قائمة الإيقاف"
+          className="w-full max-w-sm bg-[rgba(20,17,14,0.96)] border border-[rgba(235,213,180,0.26)] rounded-2xl px-6 py-5 text-center shadow-2xl"
+        >
+          <p className="text-[11px] font-medium text-[#e7c99b] mb-1">
+            {hud.vehicleNameAr || 'تويوتا لاندكروزر'}
+          </p>
+          <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#f7f2ea]">
+            إيقاف مؤقت
+          </h2>
+          <p className="text-xs text-[#b8aa96] mt-1 mb-4">
+            تم تجميد المحاكاة والصوت والفيزياء
+          </p>
+
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={onResume}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#d9822b] hover:bg-[#e5923d] active:scale-[0.99] text-[#14110e] font-display text-sm sm:text-base font-bold transition-colors cursor-pointer"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>استئناف</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                clearHeldControls();
+                onReset();
+              }}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[rgba(235,213,180,0.28)] bg-[rgba(255,255,255,0.06)] hover:bg-[rgba(255,255,255,0.12)] active:scale-[0.99] text-[#f5efe6] font-medium text-sm transition-colors cursor-pointer"
+            >
+              <RotateCcw className="h-4 w-4 text-[#e7c99b]" />
+              <span>إعادة المحاكاة</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                clearHeldControls();
+                onHome();
+              }}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[rgba(235,213,180,0.18)] bg-[rgba(255,255,255,0.03)] hover:bg-[rgba(255,255,255,0.09)] active:scale-[0.99] text-[#dfd3c2] font-medium text-sm transition-colors cursor-pointer"
+            >
+              <Home className="h-4 w-4 text-[#cbbda8]" />
+              <span>الصفحة الرئيسية</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Active Driving HUD (Two-Pedal Controls + Fixed Pause + Collapsible Bottom Dock) ---
   const rpmPct = Math.min(100, Math.round((hud.rpm / 4600) * 100));
+  const brakeShowsReverse = hud.gearSelector === 'R' || hud.speedKmh === 0;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-4">
       {/* Subtle collision border cue */}
       {hud.collisionFlash > 0.05 && (
         <div
@@ -424,6 +570,18 @@ export function HudOverlay({
             >
               {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearHeldControls();
+                onPause();
+              }}
+              aria-label="إيقاف مؤقت"
+              className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-[rgba(235,213,180,0.28)] bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(217,130,43,0.28)] px-2.5 text-[11px] sm:text-xs font-bold text-[#f7f2ea] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Pause className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">إيقاف</span>
+            </button>
           </div>
         </div>
 
@@ -445,12 +603,10 @@ export function HudOverlay({
 
       {/* Bottom area: Touch Controls (mobile/touch friendly) + Collapsible Unified Dock */}
       <div className="flex flex-col items-center gap-2">
-        {/* Swapped controls row (explicit LTR so Steering is LEFT and Gas/Brake are RIGHT!) */}
+        {/* Two-Pedal Touch Controls Row (explicit LTR: Steering LEFT, Brake/Reverse & Gas RIGHT — always visible!) */}
         <div
           dir="ltr"
-          className={`pointer-events-auto flex w-full items-end justify-between px-1 ${
-            steerMode === 'wheel' ? '' : 'lg:hidden'
-          }`}
+          className="pointer-events-auto flex w-full items-end justify-between px-1"
         >
           {/* LEFT: Steering buttons OR interactive rotating Steering Wheel (دركسون) */}
           <div className="flex flex-col items-start gap-1.5">
@@ -468,26 +624,30 @@ export function HudOverlay({
             {steerMode === 'wheel' ? (
               <SteeringWheelControl onSteer={onSteerAxis} />
             ) : (
-              <div className="flex gap-2">
+              <div className="flex gap-2.5">
                 <button
                   type="button"
                   aria-label="انعطاف يسار"
-                  onPointerDown={() => onTouchControl('left', true)}
-                  onPointerUp={() => onTouchControl('left', false)}
-                  onPointerLeave={() => onTouchControl('left', false)}
-                  onPointerCancel={() => onTouchControl('left', false)}
-                  className="h-14 w-14 rounded-xl bg-[rgba(18,15,12,0.86)] border border-[rgba(235,213,180,0.22)] text-lg font-bold text-[#f5efe6] active:bg-[rgba(217,130,43,0.35)]"
+                  style={{ touchAction: 'none' }}
+                  {...bindHold('left')}
+                  className={`h-16 w-16 sm:h-[72px] sm:w-[72px] select-none rounded-2xl border text-2xl font-bold text-[#f5efe6] transition-transform ${
+                    pressedKey.left
+                      ? 'bg-[rgba(217,130,43,0.45)] border-[#d9822b] scale-95'
+                      : 'bg-[rgba(18,15,12,0.88)] border-[rgba(235,213,180,0.25)]'
+                  }`}
                 >
                   ←
                 </button>
                 <button
                   type="button"
                   aria-label="انعطاف يمين"
-                  onPointerDown={() => onTouchControl('right', true)}
-                  onPointerUp={() => onTouchControl('right', false)}
-                  onPointerLeave={() => onTouchControl('right', false)}
-                  onPointerCancel={() => onTouchControl('right', false)}
-                  className="h-14 w-14 rounded-xl bg-[rgba(18,15,12,0.86)] border border-[rgba(235,213,180,0.22)] text-lg font-bold text-[#f5efe6] active:bg-[rgba(217,130,43,0.35)]"
+                  style={{ touchAction: 'none' }}
+                  {...bindHold('right')}
+                  className={`h-16 w-16 sm:h-[72px] sm:w-[72px] select-none rounded-2xl border text-2xl font-bold text-[#f5efe6] transition-transform ${
+                    pressedKey.right
+                      ? 'bg-[rgba(217,130,43,0.45)] border-[#d9822b] scale-95'
+                      : 'bg-[rgba(18,15,12,0.88)] border-[rgba(235,213,180,0.25)]'
+                  }`}
                 >
                   →
                 </button>
@@ -495,7 +655,7 @@ export function HudOverlay({
             )}
           </div>
 
-          {/* RIGHT: Cruise Control quick pill + Brake & Throttle pedals */}
+          {/* RIGHT: Cruise Control quick button + Large Two-Pedal Controls (Brake/Reverse + Gas) */}
           <div className="flex flex-col items-end gap-1.5">
             <button
               type="button"
@@ -510,26 +670,40 @@ export function HudOverlay({
               {hud.cruiseEnabled ? `تلقائي ${hud.cruiseTargetKmh}` : 'سرعة تلقائية'}
             </button>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2.5">
               <button
                 type="button"
-                onPointerDown={() => onTouchControl('brake', true)}
-                onPointerUp={() => onTouchControl('brake', false)}
-                onPointerLeave={() => onTouchControl('brake', false)}
-                onPointerCancel={() => onTouchControl('brake', false)}
-                className="h-14 px-4 rounded-xl bg-[rgba(130,34,26,0.92)] border border-[rgba(255,180,170,0.22)] text-xs font-bold text-white active:bg-[#b91c1c]"
+                aria-label="فرامل ورجوع للخلف"
+                style={{ touchAction: 'none' }}
+                {...bindHold('brake')}
+                className={`flex flex-col items-center justify-center h-16 sm:h-[76px] min-w-[84px] sm:min-w-[98px] px-4 select-none rounded-2xl border font-bold text-white transition-transform ${
+                  pressedKey.brake
+                    ? 'bg-[#b91c1c] border-[#fca5a5] scale-95'
+                    : hud.gearSelector === 'R'
+                    ? 'bg-[rgba(153,27,27,0.95)] border-[#f87171]'
+                    : 'bg-[rgba(130,34,26,0.92)] border-[rgba(255,180,170,0.26)]'
+                }`}
               >
-                فرامل
+                <span className="text-sm sm:text-base leading-tight">فرامل</span>
+                <span className="text-[10px] font-normal text-[#fecaca] leading-tight mt-0.5">
+                  {hud.gearSelector === 'R' ? 'رجوع (R)' : brakeShowsReverse ? 'استمرار للرجوع' : 'إيقاف'}
+                </span>
               </button>
               <button
                 type="button"
-                onPointerDown={() => onTouchControl('throttle', true)}
-                onPointerUp={() => onTouchControl('throttle', false)}
-                onPointerLeave={() => onTouchControl('throttle', false)}
-                onPointerCancel={() => onTouchControl('throttle', false)}
-                className="h-14 px-5 rounded-xl bg-[#d9822b] text-xs font-bold text-[#14110e] active:bg-[#e5923d]"
+                aria-label="بنزين وتسارع للأمام"
+                style={{ touchAction: 'none' }}
+                {...bindHold('throttle')}
+                className={`flex flex-col items-center justify-center h-16 sm:h-[76px] min-w-[92px] sm:min-w-[108px] px-5 select-none rounded-2xl border font-bold text-[#14110e] transition-transform ${
+                  pressedKey.throttle
+                    ? 'bg-[#f59e0b] border-[#fef3c7] scale-95'
+                    : 'bg-[#d9822b] border-[rgba(255,235,195,0.35)]'
+                }`}
               >
-                بنزين
+                <span className="text-sm sm:text-base leading-tight">بنزين</span>
+                <span className="text-[10px] font-semibold text-[#3d250a] leading-tight mt-0.5">
+                  {hud.gearSelector === 'R' && hud.speedKmh > 0 ? 'توقف ثم أمام' : 'أمام'}
+                </span>
               </button>
             </div>
           </div>
@@ -631,35 +805,6 @@ export function HudOverlay({
               {dockTab === 'drive' && (
                 <>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {/* Automatic Transmission P / R / N / D Selector */}
-                    <div
-                      className="flex items-center gap-0.5 rounded-md border border-[rgba(235,213,180,0.2)] bg-[rgba(255,255,255,0.04)] p-0.5"
-                      role="group"
-                      aria-label="ناقل الحركة الآلي"
-                    >
-                      {GEAR_SELECTORS.map((sel) => {
-                        const active = hud.gearSelector === sel.id;
-                        return (
-                          <button
-                            key={sel.id}
-                            type="button"
-                            onClick={() => onGearSelector(sel.id)}
-                            title={sel.hintAr}
-                            className={`px-2.5 py-1 rounded text-xs font-mono-num font-bold transition-colors cursor-pointer ${
-                              active
-                                ? sel.id === 'R'
-                                  ? 'bg-[#dc2626] text-white'
-                                  : sel.id === 'P'
-                                  ? 'bg-[#e7c99b] text-[#14110e]'
-                                  : 'bg-[#d9822b] text-[#14110e]'
-                                : 'text-[#cbbda8] hover:bg-[rgba(255,255,255,0.08)]'
-                            }`}
-                          >
-                            {sel.id}
-                          </button>
-                        );
-                      })}
-                    </div>
                     <button
                       onClick={onToggleEngine}
                       className={`flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium border cursor-pointer whitespace-nowrap ${
@@ -769,15 +914,39 @@ export function HudOverlay({
                       فلشر
                     </button>
                     <button
-                      onPointerDown={() => onHorn(true)}
-                      onPointerUp={() => onHorn(false)}
+                      type="button"
+                      style={{ touchAction: 'none' }}
+                      onPointerDown={(e) => {
+                        if (hud.paused) return;
+                        e.preventDefault();
+                        try {
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                        } catch {
+                          // Ignore if browser rejects capture
+                        }
+                        onHorn(true);
+                      }}
+                      onPointerUp={(e) => {
+                        try {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        } catch {
+                          // Ignore if capture already lost
+                        }
+                        onHorn(false);
+                      }}
+                      onPointerCancel={() => onHorn(false)}
+                      onLostPointerCapture={() => onHorn(false)}
                       onPointerLeave={() => onHorn(false)}
-                      className="px-3 py-1.5 rounded-md text-xs border border-[rgba(235,213,180,0.2)] text-[#f5efe6] hover:bg-[rgba(255,255,255,0.08)] cursor-pointer"
+                      onContextMenu={(e) => e.preventDefault()}
+                      className="px-3 py-1.5 rounded-md text-xs border border-[rgba(235,213,180,0.2)] text-[#f5efe6] hover:bg-[rgba(255,255,255,0.08)] cursor-pointer select-none"
                     >
                       بوق
                     </button>
                     <button
-                      onClick={onReset}
+                      onClick={() => {
+                        clearHeldControls();
+                        onReset();
+                      }}
                       aria-label="إعادة السيارة لنقطة الانطلاق"
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs border border-[rgba(235,213,180,0.2)] text-[#cbbda8] hover:text-white cursor-pointer"
                     >

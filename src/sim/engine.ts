@@ -65,6 +65,8 @@ const _prevCamFwd = new THREE.Vector3(0, 0, -1);
 const _currCamFwd = new THREE.Vector3(0, 0, -1);
 const _camWorldPos = new THREE.Vector3();
 const _vehPos = new THREE.Vector3();
+const _camEuler = new THREE.Euler(0, 0, 0, 'ZXY');
+const _camLookLocal = new THREE.Vector3();
 
 export class YemenDrivingEngine {
   private container: HTMLElement;
@@ -108,6 +110,7 @@ export class YemenDrivingEngine {
   private honking = false;
 
   private phase: GamePhase = 'title';
+  private paused = false;
   private cameraMode: CameraMode = 'third_person';
   private timeOfDay = 8.4; // Crisp Sana'a golden morning by default!
   private autoCycleTime = false;
@@ -233,7 +236,7 @@ export class YemenDrivingEngine {
     this.dust = new DustSystem(this.textures.dustMap, 96);
     this.scene.add(this.dust.group);
 
-    this.vehicle = createInitialVehicleState(this.spawnS);
+    this.vehicle = createInitialVehicleState(this.spawnS, undefined, getVehicleEntry(this.activeVehicleId).physics);
     this.syncVehicleTransform();
     this.applyTimeOfDay(0);
 
@@ -265,6 +268,9 @@ export class YemenDrivingEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.clearAllInputs);
+    window.addEventListener('pagehide', this.clearAllInputs);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.pushHudSnapshot();
     this.lastTime = performance.now();
@@ -300,6 +306,18 @@ export class YemenDrivingEngine {
       code === 'Space'
     ) {
       e.preventDefault();
+    }
+
+    if (code === 'Escape' || code === 'KeyP') {
+      if (this.phase === 'driving') {
+        e.preventDefault();
+        this.togglePause();
+      }
+      return;
+    }
+
+    if (this.paused) {
+      return;
     }
 
     if (this.phase === 'title' && (code === 'Enter' || code === 'KeyW' || code === 'ArrowUp')) {
@@ -416,42 +434,125 @@ export class YemenDrivingEngine {
     }
   };
 
+  private clearAllInputs = (): void => {
+    this.input.throttle = false;
+    this.input.brake = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.handbrake = false;
+    this.input.clutch = false;
+    this.input.steerAxis = null;
+    this.honking = false;
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.clearAllInputs();
+    }
+  };
+
   // --- Public UI API ---
   public startDriving(): void {
     this.audio.unlock();
+    this.paused = false;
+    this.audio.setPaused(false);
+    this.clearAllInputs();
     if (!this.vehicle.engineOn) {
       this.vehicle.engineOn = true;
       this.vehicle.stalled = false;
     }
     if (this.vehicle.gearSelector === 'P') {
-      this.vehicle.gearSelector = 'D';
-      this.vehicle.gear = 1;
-      this.audio.playGearShift();
+      // Ready in Neutral until Gas (D) or Brake-hold (R) is pressed — zero unintended creep
+      this.vehicle.gearSelector = 'N';
+      this.vehicle.gear = 0;
     }
     this.audio.playStarter();
     this.phase = 'driving';
+    this.lastTime = performance.now();
+    this.pushHudSnapshot();
+  }
+
+  public pauseSimulation(): void {
+    if (this.phase !== 'driving' || this.paused) return;
+    this.paused = true;
+    this.clearAllInputs();
+    this.controls.enabled = false;
+    this.audio.setPaused(true);
+    this.pushHudSnapshot();
+  }
+
+  public resumeSimulation(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.clearAllInputs();
+    this.lastTime = performance.now();
+    this.controls.enabled = this.cameraMode === 'inspection' || this.cameraMode === 'free';
+    this.audio.setPaused(false);
+    this.pushHudSnapshot();
+  }
+
+  public togglePause(): void {
+    if (this.paused) {
+      this.resumeSimulation();
+    } else {
+      this.pauseSimulation();
+    }
+  }
+
+  public returnToHome(): void {
+    this.paused = false;
+    this.clearAllInputs();
+    this.input.cruiseEnabled = false;
+    this.phase = 'title';
+    this.cameraMode = 'third_person';
+    this.controls.enabled = false;
+    this.camReturnActive = false;
+    this.elapsedSeconds = 0;
+    this.arrivalPlayed = false;
+    this.dust.clear();
+    this.vehicle = createInitialVehicleState(this.spawnS, undefined, getVehicleEntry(this.activeVehicleId).physics);
+    this.vehicle.gearSelector = 'P';
+    this.vehicle.gear = 0;
+
+    this.cinAngle = 0.65;
+    const showcaseAngle = this.vehicle.yaw + Math.PI + this.cinAngle;
+    const cx = this.vehicle.x + Math.sin(showcaseAngle) * 6.8;
+    const cz = this.vehicle.z + Math.cos(showcaseAngle) * 6.8;
+    const minG = groundHeightAt(cx, cz, this.vehicle.s).y + 0.7;
+    this.camera.position.set(cx, Math.max(minG, this.vehicle.y + 2.35), cz);
+    _camLookCurrent.set(this.vehicle.x, this.vehicle.y + 1.15, this.vehicle.z);
+    this.camera.lookAt(_camLookCurrent);
+    this.camera.fov = 58;
+    this.camera.updateProjectionMatrix();
+
+    this.syncVehicleTransform();
+    this.audio.setPaused(false);
+    this.audio.update(0, 0, 0, false, 'asphalt');
+    this.lastTime = performance.now();
     this.pushHudSnapshot();
   }
 
   public setStartLocation(s: number, startDrivingNow = false): void {
     const clamped = THREE.MathUtils.clamp(s, START_S, DESTINATION_S);
     this.spawnS = clamped;
-    this.vehicle = createInitialVehicleState(clamped);
+    this.paused = false;
+    this.audio.setPaused(false);
+    this.vehicle = createInitialVehicleState(clamped, undefined, getVehicleEntry(this.activeVehicleId).physics);
+    this.clearAllInputs();
     this.input.cruiseEnabled = false;
-    this.input.steerAxis = null;
-    this.input.throttle = false;
-    this.input.brake = false;
-    this.input.left = false;
-    this.input.right = false;
     this.elapsedSeconds = 0;
     this.arrivalPlayed = false;
     this.camReturnActive = false;
+    this.dust.clear();
+    this.camera.fov = 58;
+    this.camera.updateProjectionMatrix();
 
     const shouldDrive = startDrivingNow || this.phase === 'driving' || this.phase === 'arrived';
     if (shouldDrive) {
       this.audio.unlock();
-      this.vehicle.gearSelector = 'D';
-      this.vehicle.gear = 1;
+      // Start calmly stopped in Neutral ready for two-pedal input (Gas -> D, Brake-hold -> R)
+      this.vehicle.gearSelector = 'N';
+      this.vehicle.gear = 0;
       this.phase = 'driving';
       this.setCameraMode('third_person');
       const fX = -Math.sin(this.vehicle.yaw);
@@ -474,6 +575,7 @@ export class YemenDrivingEngine {
     }
 
     this.syncVehicleTransform();
+    this.lastTime = performance.now();
     this.pushHudSnapshot();
   }
 
@@ -522,8 +624,14 @@ export class YemenDrivingEngine {
   }
 
   public setTouchControl(key: keyof SimulationControls, active: boolean): void {
-    this.audio.unlock();
     if (key === 'steerAxis' || key === 'cruiseTargetMs' || key === 'cruiseEnabled') return;
+    if (this.paused) {
+      this.input[key] = false;
+      return;
+    }
+    if (active) {
+      this.audio.unlock();
+    }
     this.input[key] = active;
     if (key === 'throttle' && active) {
       this.autoReturnFromInspection();
@@ -535,10 +643,15 @@ export class YemenDrivingEngine {
   }
 
   public setSteerAxis(axis: number | null): void {
+    if (this.paused) {
+      this.input.steerAxis = null;
+      return;
+    }
     this.input.steerAxis = axis === null ? null : THREE.MathUtils.clamp(axis, -1, 1);
   }
 
   public toggleCruiseControl(): void {
+    if (this.paused) return;
     this.audio.unlock();
     if (this.phase !== 'driving') return;
     if (this.input.cruiseEnabled) {
@@ -681,6 +794,10 @@ export class YemenDrivingEngine {
   }
 
   public triggerHorn(on: boolean): void {
+    if (this.paused) {
+      this.honking = false;
+      return;
+    }
     this.honking = on;
     if (on) this.audio.playHorn(true);
   }
@@ -779,6 +896,12 @@ export class YemenDrivingEngine {
     this.car.bodyGroup.rotation.z = v.roll;
     this.car.bodyGroup.position.y = v.heave;
 
+    // Ground contact shadow hugs the road plane slope/bank beneath the vehicle
+    this.car.contactShadow.rotation.order = 'ZXY';
+    this.car.contactShadow.rotation.x = v.roadPitch;
+    this.car.contactShadow.rotation.z = v.roadRoll;
+    this.car.contactShadow.position.y = 0.032;
+
     // Secondary luggage sway over bumps & corners (clamped for tightly strapped cargo)
     this.car.luggageGroup.rotation.x = THREE.MathUtils.clamp(v.luggagePitch * 0.22, -0.022, 0.022);
     this.car.luggageGroup.rotation.z = THREE.MathUtils.clamp(v.luggageRoll * 0.22, -0.024, 0.024);
@@ -845,28 +968,42 @@ export class YemenDrivingEngine {
     }
 
     if (this.cameraMode === 'first_person') {
-      // Driver seat left side (LHD) looking past hood & A-pillars (adapts to procedural or GLB cabin)
-      _localPos.copy(this.car.driverEyeLocal).applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
-      _camDesiredPos.set(v.x + _localPos.x, v.y + _localPos.y + v.pitch * 0.15, v.z + _localPos.z);
-      _camDesiredLook.set(
-        _camDesiredPos.x + _fwd.x * 24 + _right.x * (-v.steerAngle * 3.8),
-        _camDesiredPos.y - 0.5 + Math.sin(v.pitch) * 24,
-        _camDesiredPos.z + _fwd.z * 24 + _right.z * (-v.steerAngle * 3.8),
-      );
+      // Driver seat left side (LHD) moved rigidly with pitched/rolled sprung cabin frame (prevents headrest occlusion on -22° downhills)
+      _camEuler.set(v.pitch, 0, v.roll, 'ZXY');
+      _localPos.copy(this.car.driverEyeLocal).applyEuler(_camEuler);
+      _localPos.y += v.heave;
+      _localPos.applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
+      _camDesiredPos.set(v.x + _localPos.x, v.y + _localPos.y, v.z + _localPos.z);
+
+      _camLookLocal
+        .set(
+          this.car.driverEyeLocal.x - v.steerAngle * 3.8,
+          this.car.driverEyeLocal.y - 0.5,
+          this.car.driverEyeLocal.z - 24,
+        )
+        .applyEuler(_camEuler);
+      _camLookLocal.y += v.heave;
+      _camLookLocal.applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
+      _camDesiredLook.set(v.x + _camLookLocal.x, v.y + _camLookLocal.y, v.z + _camLookLocal.z);
       this.camera.position.copy(_camDesiredPos);
       this.camera.lookAt(_camDesiredLook);
       return;
     }
 
     if (this.cameraMode === 'dashboard') {
-      // Classic cockpit view showcasing steering wheel, live gauges & road ahead (adapts to GLB cabin)
-      _localPos.copy(this.car.dashCamLocal).applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
+      // Classic cockpit view moved rigidly with pitched/rolled sprung cabin frame
+      _camEuler.set(v.pitch, 0, v.roll, 'ZXY');
+      _localPos.copy(this.car.dashCamLocal).applyEuler(_camEuler);
+      _localPos.y += v.heave;
+      _localPos.applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
       _camDesiredPos.set(v.x + _localPos.x, v.y + _localPos.y, v.z + _localPos.z);
-      _camDesiredLook.set(
-        _camDesiredPos.x + _fwd.x * 16,
-        _camDesiredPos.y - 1.15 + Math.sin(v.pitch) * 16,
-        _camDesiredPos.z + _fwd.z * 16,
-      );
+
+      _camLookLocal
+        .set(this.car.dashCamLocal.x, this.car.dashCamLocal.y - 1.15, this.car.dashCamLocal.z - 16)
+        .applyEuler(_camEuler);
+      _camLookLocal.y += v.heave;
+      _camLookLocal.applyAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw);
+      _camDesiredLook.set(v.x + _camLookLocal.x, v.y + _camLookLocal.y, v.z + _camLookLocal.z);
       this.camera.position.copy(_camDesiredPos);
       this.camera.lookAt(_camDesiredLook);
       return;
@@ -969,6 +1106,7 @@ export class YemenDrivingEngine {
 
     this.onHudUpdate({
       phase: this.phase,
+      paused: this.paused,
       speedKmh: Math.round(Math.abs(v.speed) * 3.6),
       rpm: Math.round(v.rpm),
       gear: v.gear,
@@ -1043,6 +1181,17 @@ export class YemenDrivingEngine {
     this.lastTime = now;
     const elapsedSec = now / 1000;
 
+    if (this.paused) {
+      // Keep the exact frozen frame rendered cleanly while physics, actors, dust, camera, and audio are paused
+      this.postFx.render(0, 0, 0, this.lastSunsetFactor, this.lastNightFactor, false);
+      if (this.isSoftwareGl) {
+        this.afterDraw(this.tick);
+      } else {
+        this.frameId = requestAnimationFrame(this.tick);
+      }
+      return;
+    }
+
     if (this.phase === 'driving') {
       this.elapsedSeconds += dt;
     }
@@ -1053,6 +1202,13 @@ export class YemenDrivingEngine {
     }
     const activePhysics = getVehicleEntry(this.activeVehicleId).physics;
     const physOut = stepVehiclePhysics(this.vehicle, this.input, dt, canDrive, activePhysics);
+
+    if (physOut.directionChanged) {
+      this.audio.playGearShift();
+      if (this.vehicle.gearSelector !== 'D' && this.input.cruiseEnabled) {
+        this.input.cruiseEnabled = false;
+      }
+    }
 
     if (physOut.thudStrength > 0.15) {
       this.audio.playThud(physOut.thudStrength);
@@ -1154,7 +1310,7 @@ export class YemenDrivingEngine {
       this.vehicle.rpm,
       this.vehicle.speed * 3.6,
       physOut.throttleAmount,
-      this.vehicle.engineOn && !this.vehicle.stalled,
+      this.phase === 'driving' && this.vehicle.engineOn && !this.vehicle.stalled,
       this.vehicle.surface,
     );
 
@@ -1198,6 +1354,9 @@ export class YemenDrivingEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.clearAllInputs);
+    window.removeEventListener('pagehide', this.clearAllInputs);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
 
@@ -1228,6 +1387,10 @@ export class YemenDrivingEngine {
     this.audio.dispose();
     this.dust.dispose();
     this.car.dispose();
+    if (this.scene.environment) {
+      this.scene.environment.dispose();
+      this.scene.environment = null;
+    }
     this.pbrAssets.dispose();
     this.textures.dispose();
     this.renderer.dispose();

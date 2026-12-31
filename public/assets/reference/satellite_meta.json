@@ -1,15 +1,16 @@
 {
-  "zoom": 17,
-  "x0": 81640,
-  "x1": 81646,
-  "y0": 60627,
-  "y1": 60633,
-  "latNorth": 13.360226634251994,
-  "latSouth": 13.341520159660128,
-  "lonWest": 44.23095703125,
-  "lonEast": 44.25018310546875,
-  "pixelSize": "2048x2051",
-  "source": "Esri World Imagery (ArcGIS)",
-  "license": "Esri / Maxar / Earthstar Geographics imagery \u2014 used as local georeferenced terrain albedo & verification reference",
-  "boundsNote": "Covers full 3,120m OSRM driving route from Al-Ala School to Al-Jeel Al-Jadeed School plus margin."
+  "status": "REMOVED_FOR_LICENSE_COMPLIANCE",
+  "previousSource": "Esri World Imagery (ArcGIS Online, z17 tiles x=81640..81646, y=60627..60633)",
+  "boundsChecked": {
+    "latNorth": 13.360226634251994,
+    "latSouth": 13.341520159660128,
+    "lonWest": 44.23095703125,
+    "lonEast": 44.25018310546875,
+    "pixelSize": "2048x2051",
+    "mercatorVsLinearMaxErrorM": 0.02,
+    "orientationVerified": "North-up / West-left, UV v = 1 - vz matched Three.js flipY = true"
+  },
+  "licenseAudit": "Esri Master License Agreement (MLA) / ArcGIS Online Terms of Use prohibit scraping/downloading tiles independently, storing them offline outside Esri Content Packages (.tpk/.tpkx), self-hosting, or redistributing them inside a repository or non-Esri application.",
+  "actionTaken": "Deleted satellite_dhahrain_segment.jpg and verification_overlay_full.jpg from repository and removed satelliteOrthoMap runtime binding. Runtime corridor terrain now uses 100% CC0 Poly Haven multi-layer PBR (dry_ground_rocks, aerial_rocks_02, cliff_side) driven by real ESA Copernicus DEM GLO-30 slopes.",
+  "recommendedLawfulAlternative": "ESA Sentinel-2 L2A (CC BY 3.0 IGO, 10 m resolution) or user-licensed imagery if aerial ortho albedo is needed later."
 }

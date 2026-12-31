@@ -4,21 +4,59 @@
     "nameAr": "مدرسة العلاء — الظهرين",
     "lat": 13.3459732,
     "lon": 44.2394084,
+    "worldXZ": [0.0, 0.0],
     "elevM_GLO30": 1689.16,
-    "source": "OpenStreetMap node/5392775208"
+    "source": "OpenStreetMap node/5392775208",
+    "nearestRoadGps": {
+      "lat": 13.345943,
+      "lon": 44.239224,
+      "wayId": 398368174,
+      "elevM_GLO30": 1692.61
+    },
+    "haversineGapToRoadM": 20.23
   },
   "destination": {
     "nameAr": "مدرسة الجيل الجديد",
     "lat": 13.3550315,
     "lon": 44.2445297,
-    "elevM_GLO30": 1677.0,
-    "source": "User exact GPS"
+    "worldXZ": [554.71, -1001.61],
+    "elevM_GLO30": 1676.97,
+    "source": "User exact GPS",
+    "nearestRoadGps": {
+      "lat": 13.355489,
+      "lon": 44.244123,
+      "wayId": 398361405,
+      "elevM_GLO30": 1676.51
+    },
+    "haversineGapToRoadM": 67.26
   },
   "route": {
     "distanceM": 3120,
     "points": 69,
+    "startS": 0,
+    "destinationS": "round(curveLength)",
+    "endpointGapNote": "Overpass API (around:140m, all highway types) confirmed 0 mapped driveway/spur ways reaching either school courtyard. RAW_WP is unmodified and no fake spur roads were invented. School signs/flag sit at the exact true school GPS coordinates.",
     "source": "OSRM / OpenStreetMap (ways 398368174, 398361405 — highway=unclassified, surface=unpaved)",
     "license": "ODbL 1.0"
+  },
+  "elevationAlignment": {
+    "method": "Direct unmodified sampleDemHeight(wp.x, wp.z) in shared world vertical frame (relative to 1689 m ASL); zero smoothing, zero ±12% clamp, zero originDem shift.",
+    "beforeFix_vs_worldGLO30": {
+      "meanSignedDiffM": -3.55,
+      "meanAbsDiffM": 3.98,
+      "rmsDiffM": 4.98,
+      "minDiffM": -14.27,
+      "maxDiffM": 4.01
+    },
+    "afterFix_vs_worldGLO30": {
+      "meanSignedDiffM": 0.0,
+      "meanAbsDiffM": 0.0,
+      "rmsDiffM": 0.0,
+      "minDiffM": 0.0,
+      "maxDiffM": 0.0,
+      "maxRawSegmentSlopePct": 35.2,
+      "segmentsOver12Pct": "24/68"
+    }
   },
   "buildings": {
     "count": 550,
@@ -26,28 +64,67 @@
     "license": "ODbL 1.0",
     "heightVerified": false,
     "osmBuildingsCount": 0,
-    "note": "OSM had 0 mapped building polygons in this rural village; all 550 real footprints were extracted from Microsoft ML dataset and visually verified against Esri World Imagery z17. Height attribute was -1 (unavailable), so heights are realistic 1-2 story estimates."
+    "foundationFix": "Replaced uniform minY - 3.6 m buried skirt with corner-sampled sloped stone retaining plinth from minY - 0.5 m to maxY + 0.15 m (3.1 m reduction per building), with estimated superstructure starting cleanly at maxY.",
+    "groundSlopeDeltaM": {
+      "min": 0.5,
+      "median": 4.54,
+      "p95": 9.48,
+      "max": 16.38
+    },
+    "note": "Height attribute in Microsoft ML dataset is -1 (unavailable), so building superstructure heights are realistic 1-2 story estimates kept visually separate from ground retaining plinths."
   },
   "dem": {
     "source": "ESA Copernicus DEM GLO-30 (COG GeoTIFF, 30.08m x 30.72m)",
     "type": "DSM (Digital Surface Model)",
     "crs": "EPSG:4326 / EGM2008",
+    "resamplingNote": "Bilinear interpolation over the 180x180 corridor mesh smooths display only and does NOT add real terrain resolution beyond native ~30m GLO-30.",
     "crossCheck": "Verified against Open-Meteo Copernicus GLO-90 & ASTER 30m (row 0 = latMin).",
     "license": "Open / Free (Copernicus WorldDEM-30 / ESA)"
   },
-  "satellite": {
-    "zoom": 17,
-    "x0": 81640,
-    "x1": 81646,
-    "y0": 60627,
-    "y1": 60633,
-    "latNorth": 13.360226634251994,
-    "latSouth": 13.341520159660128,
-    "lonWest": 44.23095703125,
-    "lonEast": 44.25018310546875,
-    "pixelSize": "2048x2051",
-    "source": "Esri World Imagery (ArcGIS)",
-    "license": "Esri / Maxar / Earthstar Geographics imagery — used as local georeferenced terrain albedo & verification reference",
-    "boundsNote": "Covers full 3,120m OSRM driving route from Al-Ala School to Al-Jeel Al-Jadeed School plus margin."
+  "groundImagery": {
+    "runtimeSource": "CC0 Poly Haven multi-layer PBR (dry_ground_rocks, aerial_rocks_02, cliff_side) driven by Copernicus GLO-30 slopes.",
+    "esriStatus": "Removed from runtime and repository due to Esri ArcGIS Online redistribution restrictions."
+  },
+  "roadRealismAudit": {
+    "osmSurfaceTag": "surface=unpaved (ways 398368174, 398361405 — highway=unclassified)",
+    "materialUpgrade": "Replaced urban asphalt strips with unified 8-chunk CC0 Poly Haven multi-layer PBR unpaved rural road shader (gravel_concrete_03, dry_ground_rocks, aerial_rocks_02, cliff_side) featuring multi-scale anti-tiling, driven wheel tracks (±0.86m), center spine grit, organic fBM edges, slope-coupled gravel washout, curvature edge dust, and seamless terrain apron blend.",
+    "pbrSourcesCC0": [
+      "gravel_concrete_03 (1K, Poly Haven, CC0 1.0, Charlotte Baglioni)",
+      "dry_ground_rocks (1K, Poly Haven, CC0 1.0, Rob Tuytel)",
+      "aerial_rocks_02 (2K albedo / 1K maps, Poly Haven, CC0 1.0, Rob Tuytel)",
+      "cliff_side (2K albedo / 1K maps, Poly Haven, CC0 1.0, James Ray Cock, Jenelle van Heerden, Dario Barresi)"
+    ],
+    "criticalBugFixed": "1) Fixed Three.js texStorage2D immutable 2x2 texture warning in pbrAssets.ts using TextureSource (0 WebGL/console warnings, full 1K/2K JPG textures); 2) Replaced Catmull-Rom vertex cusps with centripetal spline and asymmetric outer widening up to 8.41m; 3) Added dedicated 320x320 terrain corridor cut using minNearRoadY (12m radius) so terrain never intrudes or buries the road; 4) Excluded duplicate main-route vertices from OSM_SideAndContinuingRoads so continuing OSM ways never overlap or cut across the drivable road; 5) Transformed first_person and dashboard cameras with ZXY cabin pitch/roll so driver headrests no longer occlude -22 deg downhill sightlines.",
+    "geometryMetrics": {
+      "curveType": "centripetal",
+      "curveLengthM": 3167.14,
+      "waypoints": 69,
+      "widthRangeM": [5.4, 8.41],
+      "longitudinalSlopePct": { "min": -41.6, "max": 37.2 },
+      "curveVsRawDemM": { "meanAbs": 0.0322, "maxAbs": 0.1086 },
+      "maxBankDeg": 3.44,
+      "lutMaxCurv": 0.1451,
+      "lutMinRadiusM": 6.89,
+      "afterFixRoadEdgeSeamGapM": 0.0,
+      "afterFixRoadChunks": 8,
+      "afterFixVerts": 37772,
+      "afterFixTris": 71280,
+      "afterFixCoreInvertedTris": 0,
+      "afterFixApronInvertedTris": 7,
+      "afterFixTerrainCorridorVerts": 103041,
+      "afterFixTerrainCorridorTris": 204800,
+      "afterFixTerrainIntrusionsOn7910Samples": 0,
+      "afterFixTerrainSkyHoles": 0,
+      "afterFixAll6VehiclesMaxWheelExcessM": 0.0,
+      "afterFixSideWays": 3,
+      "afterFixSideTris": 744
+    },
+    "remainingLimits": [
+      "Native DEM is ~30m Copernicus GLO-30 DSM; smoothing does not increase real topographic precision.",
+      "No lawful high-resolution aerial orthoimagery bundled (Esri removed).",
+      "OSM lacks mapped driveway spurs to both schools (20.23m start gap, 67.26m end gap).",
+      "7 of 71,280 outer apron triangles (0.01%) fold slightly along the steepest hillside apron tuck near s=852.6m (core drivable road inverted triangles = 0).",
+      "Some Microsoft Global ML building footprints sit naturally within 1-2m of the narrow rural road edge (preserved at exact real-world coordinates)."
+    ]
   }
 }

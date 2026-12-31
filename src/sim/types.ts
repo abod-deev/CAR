@@ -35,10 +35,10 @@ export const ROUTE_LANDMARKS: RouteLandmark[] = [
     descriptionAr: 'نقطة البداية — 13.3460°N, 44.2394°E (1,689 م)',
   },
   {
-    id: 'al_ghubayrah',
-    nameAr: 'الغبيرة',
+    id: 'al_harf',
+    nameAr: 'الحرف',
     s: 680,
-    descriptionAr: 'المنعطفات الغربية بمحاذة مدرجات الغبيرة',
+    descriptionAr: 'قرية الحرف بمحاذاة الطريق — 13.3475°N, 44.2360°E',
   },
   {
     id: 'al_zibyayn',
@@ -74,6 +74,7 @@ export interface SimulationControls {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  paused: boolean;
   speedKmh: number;
   rpm: number;
   gear: number; // -1 = R, 0 = N, 1..5 internal auto gear

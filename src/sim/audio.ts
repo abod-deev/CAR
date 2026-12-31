@@ -14,12 +14,17 @@ export class VehicleAudio {
   private lfo: OscillatorNode | null = null;
   private lfoGain: GainNode | null = null;
   private initialized = false;
+  private paused = false;
   public muted = false;
 
   public unlock(): void {
     if (this.initialized) {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+      if (!this.paused && this.ctx && this.ctx.state === 'suspended') {
+        try {
+          void this.ctx.resume().catch(() => {});
+        } catch {
+          // Ignore resume errors on restricted browsers
+        }
       }
       return;
     }
@@ -142,12 +147,34 @@ export class VehicleAudio {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.42, this.ctx.currentTime, 0.06);
+      const target = muted || this.paused ? 0 : 0.42;
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
+    }
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (!this.ctx || !this.masterGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      if (paused) {
+        this.masterGain.gain.setTargetAtTime(0, now, 0.025);
+        if (this.ctx.state === 'running') {
+          void this.ctx.suspend().catch(() => {});
+        }
+      } else {
+        if (this.ctx.state === 'suspended') {
+          void this.ctx.resume().catch(() => {});
+        }
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.42, this.ctx.currentTime, 0.05);
+      }
+    } catch {
+      // Never throw audio errors during pause/resume transitions
     }
   }
 
   public update(rpm: number, speedKmh: number, throttle: number, engineOn: boolean, surface: string): void {
-    if (!this.initialized || !this.ctx || !this.engineGain || !this.osc1 || !this.osc2 || !this.oscSub || !this.exhaustFilter) {
+    if (this.paused || !this.initialized || !this.ctx || !this.engineGain || !this.osc1 || !this.osc2 || !this.oscSub || !this.exhaustFilter) {
       return;
     }
     const now = this.ctx.currentTime;
@@ -181,6 +208,7 @@ export class VehicleAudio {
   }
 
   public playStarter(): void {
+    if (this.paused) return;
     this.unlock();
     if (!this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -206,7 +234,7 @@ export class VehicleAudio {
   }
 
   public playGearShift(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.paused || !this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -222,7 +250,7 @@ export class VehicleAudio {
   }
 
   public playThud(strength = 0.6): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.paused || !this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -238,7 +266,7 @@ export class VehicleAudio {
   }
 
   public playHorn(on: boolean): void {
-    if (!on) return;
+    if (!on || this.paused) return;
     this.unlock();
     if (!this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -266,7 +294,7 @@ export class VehicleAudio {
   }
 
   public playArrivalChime(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.paused || !this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
@@ -297,5 +325,18 @@ export class VehicleAudio {
       // Ignore cleanup errors
     }
     this.initialized = false;
+    this.paused = false;
+    this.ctx = null;
+    this.masterGain = null;
+    this.engineGain = null;
+    this.osc1 = null;
+    this.osc2 = null;
+    this.oscSub = null;
+    this.exhaustFilter = null;
+    this.roadNoiseGain = null;
+    this.roadNoiseFilter = null;
+    this.windGain = null;
+    this.lfo = null;
+    this.lfoGain = null;
   }
 }

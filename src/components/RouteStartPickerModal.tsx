@@ -1,6 +1,7 @@
 import { MapPin, Navigation, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { DESTINATION_S, getRealGpsAtS, ROAD_LENGTH, sampleRoad, START_S } from '../sim/road';
+import { REAL_OSM_PLACES } from '../sim/routeData';
 import { ROUTE_LANDMARKS } from '../sim/types';
 
 interface RouteStartPickerModalProps {
@@ -18,7 +19,7 @@ interface SamplePt {
 
 const PRESETS = [
   { id: 'start', label: 'البداية (مدرسة العلاء)', s: START_S },
-  { id: 'ghubayrah', label: 'الغبيرة', s: 680 },
+  { id: 'al_harf', label: 'الحرف', s: 680 },
   { id: 'zibyayn', label: 'الظبيين — الأديبة', s: 1380 },
   { id: 'isnad', label: 'الإسناد', s: 2350 },
   { id: 'end', label: 'النهاية (الجيل الجديد)', s: DESTINATION_S },
@@ -82,9 +83,16 @@ export function RouteStartPickerModal({
       .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.z.toFixed(1)}`)
       .join(' ');
 
+    const nearbyPlaces = REAL_OSM_PLACES.filter((p) => p.nameAr.trim() === 'الغبيرة').map((p) => ({
+      nameAr: p.nameAr.trim(),
+      x: p.x,
+      z: p.z,
+    }));
+
     return {
       pts,
       landmarks,
+      nearbyPlaces,
       pathD,
       viewMinX: cx - width * 0.5,
       viewMinZ: cz - height * 0.5,
@@ -244,6 +252,27 @@ export function RouteStartPickerModal({
               strokeLinejoin="round"
             />
 
+            {/* Nearby off-road settlement marker (الغبيرة at exact OSM coordinates, ~196 m east of road) */}
+            {mapData.nearbyPlaces.map((np) => (
+              <g key={np.nameAr} transform={`translate(${np.x}, ${np.z})`}>
+                <polygon
+                  points={`0,${-u * 1.45} ${u * 1.45},0 0,${u * 1.45} ${-u * 1.45},0`}
+                  fill="#38bdf8"
+                  stroke="#0c1116"
+                  strokeWidth={u * 0.35}
+                />
+                <text
+                  x={u * 2.1}
+                  y={u * 0.45}
+                  fill="#bae6fd"
+                  fontSize={u * 2.8}
+                  fontWeight="700"
+                >
+                  {np.nameAr}
+                </text>
+              </g>
+            ))}
+
             {/* Landmark markers */}
             {mapData.landmarks.map((lm) => (
               <g key={lm.id}>
@@ -255,6 +284,18 @@ export function RouteStartPickerModal({
                   stroke="#12100e"
                   strokeWidth={u * 0.4}
                 />
+                {lm.id === 'al_harf' && (
+                  <text
+                    x={lm.x - u * 2.0}
+                    y={lm.z - u * 1.8}
+                    textAnchor="end"
+                    fill="#fde68a"
+                    fontSize={u * 2.7}
+                    fontWeight="700"
+                  >
+                    {lm.nameAr}
+                  </text>
+                )}
               </g>
             ))}
 
@@ -278,6 +319,9 @@ export function RouteStartPickerModal({
             </span>
             <span className="flex items-center gap-1">
               <span className="inline-block h-2 w-2 rounded-full bg-[#eab308]" /> معلم
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="inline-block h-2 w-2 rotate-45 bg-[#38bdf8]" /> قرية مجاورة
             </span>
             <span className="flex items-center gap-1">
               <span className="inline-block h-2 w-2 rounded-full bg-[#ef4444]" /> النهاية

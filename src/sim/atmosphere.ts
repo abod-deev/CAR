@@ -171,10 +171,11 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     float moonHalo = exp(-moonAngle * 10.0) * 0.16;
     sky += vec3(0.72, 0.80, 0.94) * (moonDisc * 1.15 + moonHalo) * uNightFactor * smoothstep(-0.05, 0.15, dir.y);
 
-    // Subtle lower-hemisphere ground bounce for clean distant valleys
+    // C1-continuous lower-hemisphere haze bounce (no sharp step discontinuity at dir.y = 0)
     if (dir.y < 0.0) {
-      float gFade = clamp(-dir.y * 5.0, 0.0, 1.0);
-      sky = mix(uSkyHorizon * 0.82, uSkyHorizon * 0.48, gFade);
+      float gFade = smoothstep(0.0, 0.38, -dir.y);
+      vec3 valleyHaze = mix(uSkyHorizon * 0.92, uSkyHorizon * 0.72, gFade);
+      sky = mix(sky, valleyHaze, smoothstep(0.0, 0.14, -dir.y));
     }
     return sky;
   }
@@ -245,6 +246,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     }
 
     gl_FragColor = vec4(max(skyColor, vec3(0.0)), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -266,11 +269,13 @@ export function createAtmosphereSystem(isSoftwareGl: boolean): AtmosphereSystem 
       uSunTint: { value: new THREE.Color('#f4e6ce') },
     },
     vertexShader: SKY_VERTEX_SHADER,
-    fragmentShader: SKY_FRAGMENT_SHADER,
+    fragmentShader: isSoftwareGl
+      ? SKY_FRAGMENT_SHADER
+      : SKY_FRAGMENT_SHADER.replace('#include <tonemapping_fragment>', '').replace('#include <colorspace_fragment>', ''),
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    toneMapped: false, // Tone-mapped once in final HDR grading pass (or renderer when software GL)
+    toneMapped: isSoftwareGl, // Direct-to-canvas software GL needs ACES + sRGB; hardware EffectComposer tone-maps once
   });
 
   const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 20), skyMat);

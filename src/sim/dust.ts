@@ -108,6 +108,17 @@ export class DustSystem {
     }
   }
 
+  public clear(): void {
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      p.active = false;
+      p.age = 0;
+      p.sprite.visible = false;
+      p.sprite.material.opacity = 0;
+    }
+    this.cursor = 0;
+  }
+
   public dispose(): void {
     this.particles.forEach((p) => {
       p.sprite.material.dispose();
